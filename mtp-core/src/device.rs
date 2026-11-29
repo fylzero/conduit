@@ -335,6 +335,12 @@ impl MtpDevice {
                         out.write_all(chunk).map_err(Error::Io)
                     },
                 )?;
+                if response.code != response::OK && offset == 0 && got == 0 {
+                    // Some files (Android's own caches, for one) refuse
+                    // partial reads but still send whole. Nothing has been
+                    // written yet, so try that instead.
+                    return self.whole_object(handle, out, progress);
+                }
                 check_code(op::GET_PARTIAL_OBJECT_64, response.code)?;
                 if got == 0 {
                     return Err(Error::Protocol(format!(
@@ -348,23 +354,34 @@ impl MtpDevice {
             }
             Ok(offset)
         } else {
-            let mut written = 0u64;
-            let mut cancelled = false;
-            let response = self.transaction_streaming(op::GET_OBJECT, &[handle], &mut |chunk| {
-                if cancelled {
-                    return Ok(());
-                }
-                out.write_all(chunk).map_err(Error::Io)?;
-                written += chunk.len() as u64;
-                cancelled = !progress(written);
-                Ok(())
-            })?;
-            check_code(op::GET_OBJECT, response.code)?;
-            if cancelled {
-                return Err(Error::Cancelled);
-            }
-            Ok(written)
+            self.whole_object(handle, out, progress)
         }
+    }
+
+    /// Download with one GetObject. Cancelling only takes effect once the
+    /// device has sent the whole file, so partial reads are preferred.
+    fn whole_object(
+        &mut self,
+        handle: u32,
+        out: &mut dyn Write,
+        progress: &mut dyn FnMut(u64) -> bool,
+    ) -> Result<u64> {
+        let mut written = 0u64;
+        let mut cancelled = false;
+        let response = self.transaction_streaming(op::GET_OBJECT, &[handle], &mut |chunk| {
+            if cancelled {
+                return Ok(());
+            }
+            out.write_all(chunk).map_err(Error::Io)?;
+            written += chunk.len() as u64;
+            cancelled = !progress(written);
+            Ok(())
+        })?;
+        check_code(op::GET_OBJECT, response.code)?;
+        if cancelled {
+            return Err(Error::Cancelled);
+        }
+        Ok(written)
     }
 
     fn supports(&mut self, op: u16) -> bool {

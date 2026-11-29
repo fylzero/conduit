@@ -14,7 +14,7 @@ import TransferPanel, { type TransferView } from "../components/TransferPanel.vu
 import * as api from "../api";
 import type { DeviceSummary, Entry, OffloadPlan, StorageSummary } from "../api";
 import { formatDate, formatSize } from "../format";
-import { isOffloadFolder, saveSettingsSoon, settings, showToast, toggleOffloadFolder } from "../store";
+import { isOffloadFolder, saveSettingsSoon, settings, showToast, toggleOffloadFolders } from "../store";
 
 const props = defineProps<{ active: boolean }>();
 
@@ -218,9 +218,17 @@ function isOffload(e: Entry) {
   return e.isFolder && !!storage.value && isOffloadFolder(storage.value.label, phonePath(e));
 }
 
-function toggleOffload(e: Entry) {
-  if (storage.value && e.isFolder) toggleOffloadFolder(storage.value.label, phonePath(e));
+/** Add folders to Offload, or take them out if they're all in it already. */
+function toggleOffload(items: Entry[]) {
+  const folders = items.filter((e) => e.isFolder);
+  if (storage.value && folders.length) toggleOffloadFolders(storage.value.label, folders.map(phonePath));
 }
+
+/** The toolbar's Offload button works on a selection of folders only. */
+const selectionIsFolders = computed(
+  () => selectedEntries.value.length > 0 && selectedEntries.value.every((e) => e.isFolder),
+);
+const selectionAllOffload = computed(() => selectionIsFolders.value && selectedEntries.value.every(isOffload));
 
 const offloadFolders = computed(() => settings.value?.offloadFolders ?? []);
 /** Whether this phone has a storage by that name, so the folder can be offloaded now. */
@@ -292,19 +300,29 @@ function toastOffloaded(result: api.OffloadResult) {
     label: "Show in Finder",
     run: () => void revealItemInDir(result.dest).catch((e) => showToast(String(e), "error")),
   };
-  const moved = `${result.moved} file${result.moved === 1 ? "" : "s"} (${formatSize(result.bytes, 1)})`;
+  const files = (n: number) => `${n} file${n === 1 ? "" : "s"}`;
+  const moved = result.moved
+    ? `Moved ${files(result.moved)} (${formatSize(result.bytes, 1)}) to ${folder}.`
+    : "No files were moved.";
+  const left = result.failed + result.notDeleted;
   if (result.cancelled) {
-    showToast(`Offload stopped. Moved ${moved} to ${folder} first.`, "info", reveal);
-  } else if (result.notDeleted) {
+    showToast(`Offload stopped. ${moved}`, "info", reveal);
+  } else if (left) {
+    /* Say what stayed behind and the first reason, so it can be looked into. */
+    const parts = [
+      result.failed && `${files(result.failed)} couldn't be copied`,
+      result.notDeleted && `${files(result.notDeleted)} copied but the phone wouldn't delete`,
+    ].filter(Boolean);
     showToast(
-      `Moved ${moved} to ${folder}. ${result.notDeleted} more copied, but the phone wouldn't delete them.`,
+      `${moved} ${parts.join(", and ")}; ${left === 1 ? "it's" : "they're"} still on the phone.` +
+        (result.problem ? ` First problem: ${result.problem}` : ""),
       "error",
-      reveal,
+      result.moved ? reveal : undefined,
     );
   } else if (!result.moved) {
     showToast("Nothing to offload. The offload folders are empty.");
   } else {
-    showToast(`Moved ${moved} to ${folder}.`, "info", reveal);
+    showToast(moved, "info", reveal);
   }
 }
 
@@ -593,7 +611,7 @@ function usedPct(s: StorageSummary) {
       </button>
       <p v-if="!device?.storages.length" class="hint">Waiting for access to files…</p>
 
-      <section v-if="device?.storages.length" class="offload">
+      <section v-if="device?.storages.length" class="offload-section">
         <div class="offload-head">
           <span>Offload</span>
           <span v-if="offloadFolders.length" class="muted">{{ offloadFolders.length }}</span>
@@ -666,6 +684,20 @@ function usedPct(s: StorageSummary) {
           <Icon name="refresh" />
         </button>
         <button
+          :disabled="!selectionIsFolders"
+          :title="
+            selectionIsFolders
+              ? selectionAllOffload
+                ? 'Stop offloading these folders'
+                : 'Offload moves these folders\' files to your Mac and clears them off the phone'
+              : 'Select one or more folders to add them to Offload'
+          "
+          @click="toggleOffload(selectedEntries)"
+        >
+          <Icon name="offload" />
+          {{ selectionAllOffload ? "Remove from Offload" : "Add to Offload" }}
+        </button>
+        <button
           class="primary"
           :disabled="!selectedEntries.length || downloading"
           :title="selectedEntries.some((e) => e.isFolder) ? 'Folders download with everything in them' : undefined"
@@ -708,8 +740,7 @@ function usedPct(s: StorageSummary) {
       <TransferPanel v-if="transfer" :transfer="transfer" @cancel="api.cancelDownload()" />
 
       <footer class="status">
-        <span v-if="transfer" class="muted">Browsing is paused while files move.</span>
-        <span v-else class="muted">
+        <span class="muted">
           {{ fileCount }} item{{ fileCount === 1 ? "" : "s" }}<template v-if="selected.size">, {{ selected.size }} selected</template><template v-if="hiddenCount">, {{ hiddenCount }} hidden</template>
         </span>
       </footer>
@@ -738,14 +769,14 @@ function usedPct(s: StorageSummary) {
             <span>{{ menuItems.length === 1 ? `Copy ${menuNoun} Name` : "Copy Names" }}</span>
           </button>
           <button
-            v-if="menuItems.length === 1 && menuItems[0].isFolder"
+            v-if="menuItems.every((e) => e.isFolder)"
             class="menu-item"
             type="button"
             role="menuitem"
-            @click="fromMenu((items) => toggleOffload(items[0]))"
+            @click="fromMenu(toggleOffload)"
           >
             <Icon name="offload" />
-            <span>{{ isOffload(menuItems[0]) ? "Remove from Offload" : "Add to Offload" }}</span>
+            <span>{{ menuItems.every(isOffload) ? "Remove from Offload" : "Add to Offload" }}</span>
           </button>
           <div class="menu-sep" role="separator" />
         </template>
@@ -788,6 +819,10 @@ function usedPct(s: StorageSummary) {
           <p>
             Moves {{ formatSize(offloadPlan.bytes, 1) }} to <b>{{ offloadPlan.dest }}</b>, in the same folders as on
             the phone. Each file is removed from the phone once its copy is checked. The folders stay.
+          </p>
+          <p v-if="offloadPlan.hiddenSkipped" class="muted">
+            {{ offloadPlan.hiddenSkipped }} hidden item{{ offloadPlan.hiddenSkipped === 1 ? " is" : "s are" }} left
+            alone, like .thumbnails: app caches and Android's trash, not your files.
           </p>
           <p v-if="offloadPlan.alreadyOnMac" class="muted">
             {{ offloadPlan.alreadyOnMac }} of them are already on your Mac, so they're only removed from the phone.

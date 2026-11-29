@@ -1279,59 +1279,59 @@ button.icon-btn:hover:not(:disabled) {
   background: var(--border);
 }
 
-/* ---- Transfer panel: a download or offload in progress ---- */
+/* ---- Transfer modal: a download or offload in progress ---- */
 
-.transfer {
+/* Above other modals; the backdrop doesn't close it, only Cancel or the end. */
+.transfer-layer {
+  z-index: 55;
+}
+
+.modal.transfer {
+  width: min(32rem, calc(100vw - 2rem));
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding: 1.1rem 1.2rem 1rem;
+}
+
+.transfer-head {
   display: flex;
   align-items: center;
-  gap: 0.85rem;
-  margin: 0 0.75rem 0.6rem;
-  padding: 0.75rem 0.9rem;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg-raised);
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow-strong) 60%, transparent);
+  gap: 0.75rem;
 }
 
 .transfer-icon {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  border-radius: 8px;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 9px;
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent-text);
 }
 
-.transfer.offload .transfer-icon {
+.transfer.is-offload .transfer-icon {
   background: color-mix(in srgb, var(--olive) 22%, transparent);
   color: var(--olive);
 }
 
 .transfer-icon .icon {
-  width: 1.15rem;
-  height: 1.15rem;
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
 .spinner.small {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
 }
 
-.transfer-main {
+.transfer-title {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
-}
-
-.transfer-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.75rem;
-  font-variant-numeric: tabular-nums;
+  gap: 0.1rem;
 }
 
 .transfer-name {
@@ -1339,10 +1339,17 @@ button.icon-btn:hover:not(:disabled) {
   color: var(--text-soft);
 }
 
+.transfer-percent {
+  flex-shrink: 0;
+  font-size: 1.15rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
 .transfer-bar {
   position: relative;
-  height: 6px;
-  border-radius: 3px;
+  height: 8px;
+  border-radius: 4px;
   background: color-mix(in srgb, var(--text) 14%, transparent);
   overflow: hidden;
 }
@@ -1350,12 +1357,12 @@ button.icon-btn:hover:not(:disabled) {
 .transfer-bar > span {
   display: block;
   height: 100%;
-  border-radius: 3px;
+  border-radius: 4px;
   background: var(--accent);
   transition: width 0.2s linear;
 }
 
-.transfer.offload .transfer-bar > span {
+.transfer.is-offload .transfer-bar > span {
   background: var(--olive);
 }
 
@@ -1379,24 +1386,27 @@ button.icon-btn:hover:not(:disabled) {
   display: flex;
   justify-content: space-between;
   gap: 0.75rem;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.transfer-count {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.transfer-cancel {
-  flex-shrink: 0;
+.transfer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.2rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---- Offload ---- */
 
-.offload {
+.offload-section {
   margin-top: 0.75rem;
   padding: 0.75rem 0.6rem 0;
   border-top: 1px solid var(--border);

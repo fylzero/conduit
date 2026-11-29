@@ -93,6 +93,8 @@ export interface OffloadPlan {
   /** Already on the Mac at the same size: only removed from the phone. */
   alreadyOnMac: number;
   bytesToCopy: number;
+  /** Hidden files and folders left alone, like .thumbnails. */
+  hiddenSkipped: number;
   dest: string;
   freeBytes: number;
   enoughSpace: boolean;
@@ -113,7 +115,12 @@ export interface OffloadProgress {
 export interface OffloadResult {
   moved: number;
   alreadyOnMac: number;
+  /** Copied, but the phone wouldn't delete them; still on the phone. */
   notDeleted: number;
+  /** Couldn't be copied; still on the phone. */
+  failed: number;
+  /** The first thing that went wrong. */
+  problem: string | null;
   bytes: number;
   cancelled: boolean;
   dest: string;

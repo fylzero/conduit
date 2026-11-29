@@ -4,6 +4,12 @@
 //! the phone; only files are removed, and each one only after its copy on
 //! the Mac is complete and the right size.
 //!
+//! Hidden files and folders (names starting with a dot) are left alone:
+//! they're app caches like .thumbnails and Android's .trashed and .pending
+//! items, which the phone often won't send or delete anyway. A file that
+//! can't be copied or deleted stays on the phone and is reported; it
+//! doesn't stop the rest.
+//!
 //! It runs in two steps so the page can ask first: `plan_offload` reads the
 //! folders and checks there is room, and `run_offload` carries out exactly
 //! that plan.
@@ -69,6 +75,8 @@ pub struct OffloadPlan {
     already_on_mac: usize,
     /// What will actually be copied.
     bytes_to_copy: u64,
+    /// Hidden files and folders left alone, like .thumbnails.
+    hidden_skipped: usize,
     dest: String,
     /// Free space where the files go.
     free_bytes: u64,
@@ -98,8 +106,12 @@ pub struct OffloadResult {
     moved: usize,
     /// Of those, ones that were already on the Mac.
     already_on_mac: usize,
-    /// Copied, but the phone wouldn't delete them.
+    /// Copied, but the phone wouldn't delete them; still on the phone.
     not_deleted: usize,
+    /// Couldn't be copied; still on the phone, nothing deleted.
+    failed: usize,
+    /// The first thing that went wrong, for the summary.
+    problem: Option<String>,
     bytes: u64,
     cancelled: bool,
     dest: String,
@@ -146,6 +158,7 @@ pub async fn plan_offload(
 
         let mut files = Vec::new();
         let mut seen = HashSet::new();
+        let mut hidden = 0usize;
         let mut plans = Vec::new();
         for folder in &folders {
             let start = files.len();
@@ -160,6 +173,7 @@ pub async fn plan_offload(
                             &dest,
                             &mut files,
                             &mut seen,
+                            &mut hidden,
                             &mut |name, count| {
                                 emit(
                                     &app,
@@ -205,6 +219,7 @@ pub async fn plan_offload(
             folders: plans,
             bytes,
             bytes_to_copy,
+            hidden_skipped: hidden,
             dest: dest.display().to_string(),
             free_bytes,
             enough_space: bytes_to_copy.saturating_add(SPACE_MARGIN) <= free_bytes,
@@ -249,6 +264,8 @@ pub async fn run_offload(
             moved: 0,
             already_on_mac: 0,
             not_deleted: 0,
+            failed: 0,
+            problem: None,
             bytes: 0,
             cancelled: false,
             dest: dest.display().to_string(),
@@ -297,15 +314,26 @@ pub async fn run_offload(
                         result.cancelled = true;
                         break;
                     }
-                    Err(e) => {
+                    // The phone or cable is gone: nothing else will work.
+                    Err(e) if is_fatal(&e) => {
                         return Err(if result.moved == 0 {
                             format!("{}: {e}", file.phone_path)
                         } else {
                             format!(
-                                "Moved {} of {count} files, then {}: {e}",
+                                "Moved {} of {count} files, then lost the phone at {}: {e}",
                                 result.moved, file.phone_path
                             )
-                        })
+                        });
+                    }
+                    // This one file won't come: leave it on the phone and go on.
+                    Err(e) => {
+                        result.failed += 1;
+                        result
+                            .problem
+                            .get_or_insert(format!("{}: {e}", file.phone_path));
+                        // Count it as done so the bar still reaches the end.
+                        done_bytes += file.size;
+                        continue;
                     }
                 }
             }
@@ -320,7 +348,13 @@ pub async fn run_offload(
                         result.already_on_mac += 1;
                     }
                 }
-                Err(_) => result.not_deleted += 1,
+                Err(e) => {
+                    result.not_deleted += 1;
+                    result.problem.get_or_insert(format!(
+                        "{} wasn't removed from the phone: {e}",
+                        file.phone_path
+                    ));
+                }
             }
         }
         emit(
@@ -362,8 +396,15 @@ fn find_folder(dev: &mut MtpDevice, storage_id: u32, path: &str) -> Result<Optio
     Ok(parent)
 }
 
-/// Every file under a folder, at any depth. A file reached twice (one
-/// offload folder inside another) is only planned once.
+/// Errors that mean the phone or cable went away, as opposed to one file
+/// the phone won't hand over.
+fn is_fatal(error: &str) -> bool {
+    error.starts_with("USB") || error.contains("timed out") || error.contains("No phone connected")
+}
+
+/// Every file under a folder, at any depth, leaving out hidden files and
+/// folders (counted in `hidden`). A file reached twice (one offload folder
+/// inside another) is only planned once.
 #[allow(clippy::too_many_arguments)]
 fn collect(
     dev: &mut MtpDevice,
@@ -373,6 +414,7 @@ fn collect(
     dest_root: &Path,
     files: &mut Vec<PlannedFile>,
     seen: &mut HashSet<u32>,
+    hidden: &mut usize,
     progress: &mut dyn FnMut(&str, usize) -> bool,
 ) -> Result<(), String> {
     if !progress(phone_path, files.len()) {
@@ -382,6 +424,10 @@ fn collect(
         .list(storage_id, Some(folder))
         .map_err(|e| e.to_string())?
     {
+        if child.info.filename.starts_with('.') {
+            *hidden += 1;
+            continue;
+        }
         let child_path = format!("{phone_path}/{}", child.info.filename);
         if child.info.is_folder() {
             collect(
@@ -392,6 +438,7 @@ fn collect(
                 dest_root,
                 files,
                 seen,
+                hidden,
                 progress,
             )?;
         } else if seen.insert(child.handle) {
@@ -494,6 +541,16 @@ mod tests {
             mac_path(root, "DCIM/../x"),
             root.join("DCIM").join("_").join("x")
         );
+    }
+
+    #[test]
+    fn only_lost_connections_stop_an_offload() {
+        assert!(is_fatal("USB transfer failed: Disconnected"));
+        assert!(is_fatal("the device timed out"));
+        assert!(!is_fatal(
+            "the phone refused reading the file (GeneralError)"
+        ));
+        assert!(!is_fatal("copied 10 of 20 bytes; left on the phone"));
     }
 
     #[test]

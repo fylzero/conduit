@@ -21,7 +21,7 @@ pub enum Error {
     #[error("the device timed out")]
     Timeout,
 
-    #[error("device returned {} (0x{code:04X}) for operation 0x{op:04X}", response::name(*.code))]
+    #[error("the phone refused {} ({})", crate::codes::op_description(*.op), response::name(*.code))]
     Response { op: u16, code: u16 },
 
     #[error("could not write file: {0}")]

@@ -39,6 +39,22 @@ pub mod format {
     pub const ASSOCIATION: u16 = 0x3001;
 }
 
+/// What an operation does, in words, for error messages.
+pub fn op_description(code: u16) -> &'static str {
+    match code {
+        op::GET_DEVICE_INFO => "reading the phone's details",
+        op::OPEN_SESSION => "opening the phone",
+        op::CLOSE_SESSION => "closing the phone",
+        op::GET_STORAGE_IDS | op::GET_STORAGE_INFO => "reading the phone's storage",
+        op::GET_NUM_OBJECTS | op::GET_OBJECT_HANDLES => "listing a folder",
+        op::GET_OBJECT_INFO | op::GET_OBJECT_PROP_VALUE => "reading a file's details",
+        op::GET_OBJECT | op::GET_PARTIAL_OBJECT | op::GET_PARTIAL_OBJECT_64 => "reading the file",
+        op::DELETE_OBJECT => "deleting",
+        op::SEND_OBJECT_INFO | op::SEND_OBJECT => "sending a file",
+        _ => "talking to the phone",
+    }
+}
+
 /// Response codes returned in response containers.
 pub mod response {
     pub const OK: u16 = 0x2001;

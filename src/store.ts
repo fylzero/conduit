@@ -61,16 +61,21 @@ export function isOffloadFolder(storage: string, path: string) {
   return settings.value?.offloadFolders.some((f) => f.storage === storage && f.path === path) ?? false;
 }
 
-/** Add a folder to Offload, or take it out if it's already there. */
-export function toggleOffloadFolder(storage: string, path: string) {
-  if (!settings.value) return;
+/**
+ * Add folders to Offload, or, if every one is already in it, take them out.
+ * Used by the toolbar button and the right-click menu.
+ */
+export function toggleOffloadFolders(storage: string, paths: string[]) {
+  if (!settings.value || !paths.length) return;
   const folders = settings.value.offloadFolders;
-  if (isOffloadFolder(storage, path)) {
-    settings.value.offloadFolders = folders.filter((f) => !(f.storage === storage && f.path === path));
-    showToast(`Removed ${path} from Offload.`);
+  const label = paths.length === 1 ? paths[0] : `${paths.length} folders`;
+  if (paths.every((p) => isOffloadFolder(storage, p))) {
+    settings.value.offloadFolders = folders.filter((f) => !(f.storage === storage && paths.includes(f.path)));
+    showToast(`Removed ${label} from Offload.`);
   } else {
-    settings.value.offloadFolders = [...folders, { storage, path }];
-    showToast(`Added ${path} to Offload. Its files move to your Mac when you click Offload.`);
+    const added = paths.filter((p) => !isOffloadFolder(storage, p)).map((path) => ({ storage, path }));
+    settings.value.offloadFolders = [...folders, ...added];
+    showToast(`Added ${label} to Offload. ${paths.length === 1 ? "Its" : "Their"} files move to your Mac when you click Offload.`);
   }
   saveSettingsSoon();
 }
