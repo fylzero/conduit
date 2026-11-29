@@ -18,11 +18,14 @@ pub fn run() {
         .setup(|app| {
             let loaded = settings::load(app.handle());
             *app.state::<settings::SettingsState>().0.lock().unwrap() = loaded;
+            let phone = app.state::<phone::Phone>().inner().clone();
+            phone::watch(app.handle().clone(), phone);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             phone::connect,
             phone::disconnect,
+            phone::refresh_storages,
             phone::list_folder,
             phone::download,
             phone::cancel_download,

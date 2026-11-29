@@ -11,8 +11,10 @@ export const CHANGELOG: ChangelogRelease[] = [
     date: "November 29, 2026",
     notes: [
       "First version. Plug in an Android phone over USB, set its USB mode to Transferring files, and Conduit shows its storage.",
+      "Conduit notices on its own when you plug a phone in or unplug it, so there's nothing to click. If the phone is locked or still set to charging only, Conduit shows how to allow file access, and the storage appears as soon as you do, and if another app is holding the phone, Conduit keeps trying until it's free.",
       "Browse folders with breadcrumbs, select files like in Finder (⌘-click, Shift-click, ⌘A) and download them with Download, a double-click or Return. Downloads show progress and can be cancelled.",
       "Large files work, including videos over 4 GB.",
+      "Each storage shows how full it is. Drag the sidebar's right edge to make it wider or narrower; double-click the edge to reset it.",
       "If another app is holding the phone, such as Android File Transfer, Photos or Image Capture, Conduit says which to quit.",
       "A title bar like Lockshot, Recon and Shipyard: the version opens this change log, and the cog, or Settings… (⌘,) in the Conduit menu, opens Settings. Click either again, or press Escape, to go back to your files.",
       "Settings: choose the download folder, show hidden files, and pick a light, dark or system theme. Edit them as JSON, or import and export them as a file.",

@@ -19,8 +19,9 @@ mod device;
 mod error;
 pub mod types;
 
-pub use device::{list_devices, MtpDevice, MtpDeviceInfo, Reply};
+pub use device::{list_devices, watch_usb, MtpDevice, MtpDeviceInfo, Reply, UsbEvent};
 pub use error::{Error, Result};
+pub use nusb::DeviceId;
 pub use types::{DeviceInfo, Object, ObjectInfo, Storage, StorageInfo};
 
 /// Crate version, exposed so the app can show it.

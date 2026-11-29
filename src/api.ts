@@ -32,6 +32,11 @@ export interface Progress {
 
 export const connect = () => invoke<DeviceSummary>("connect");
 export const disconnect = () => invoke<void>("disconnect");
+export const refreshStorages = () => invoke<StorageSummary[]>("refresh_storages");
+/** An MTP phone was plugged in while none is connected. */
+export const onPhoneConnected = (cb: () => void): Promise<UnlistenFn> => listen("phone-connected", () => cb());
+/** The connected phone was unplugged. */
+export const onPhoneDisconnected = (cb: () => void): Promise<UnlistenFn> => listen("phone-disconnected", () => cb());
 export const listFolder = (storageId: number, parent: number | null) =>
   invoke<Entry[]>("list_folder", { storageId, parent });
 export const download = (items: Pick<Entry, "handle" | "name" | "size">[]) =>
@@ -44,6 +49,7 @@ export interface Settings {
   theme: "system" | "light" | "dark";
   downloadDir: string;
   showHiddenFiles: boolean;
+  sidebarWidth: number;
 }
 
 export interface Bootstrap {

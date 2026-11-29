@@ -13,6 +13,9 @@ const SETTINGS_FILE: &str = "settings.json";
 /// Biggest file Import will read; real settings are well under 1 KB.
 const IMPORT_LIMIT: u64 = 1024 * 1024;
 pub const THEMES: [&str; 3] = ["system", "light", "dark"];
+/// Width of the file browser's sidebar in pixels, as dragged by its edge.
+pub const SIDEBAR_WIDTH: std::ops::RangeInclusive<u32> = 160..=360;
+pub const DEFAULT_SIDEBAR_WIDTH: u32 = 208;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
@@ -23,6 +26,8 @@ pub struct Settings {
     pub download_dir: String,
     /// Show files and folders whose names start with a dot.
     pub show_hidden_files: bool,
+    /// Width of the file browser's sidebar in pixels.
+    pub sidebar_width: u32,
 }
 
 impl Default for Settings {
@@ -31,6 +36,7 @@ impl Default for Settings {
             theme: "system".into(),
             download_dir: String::new(),
             show_hidden_files: false,
+            sidebar_width: DEFAULT_SIDEBAR_WIDTH,
         }
     }
 }
@@ -111,6 +117,13 @@ pub fn from_json(raw: &str) -> Result<Settings, String> {
 fn validate(settings: &Settings) -> Result<(), String> {
     if !THEMES.contains(&settings.theme.as_str()) {
         return Err(format!("\"theme\" must be one of {}.", THEMES.join(", ")));
+    }
+    if !SIDEBAR_WIDTH.contains(&settings.sidebar_width) {
+        return Err(format!(
+            "\"sidebarWidth\" must be between {} and {}.",
+            SIDEBAR_WIDTH.start(),
+            SIDEBAR_WIDTH.end()
+        ));
     }
     Ok(())
 }
@@ -234,6 +247,7 @@ mod tests {
         assert_eq!(s.theme, "dark");
         assert!(!s.show_hidden_files);
         assert_eq!(s.download_dir, "");
+        assert_eq!(s.sidebar_width, DEFAULT_SIDEBAR_WIDTH);
     }
 
     #[test]
@@ -256,5 +270,8 @@ mod tests {
             .contains("\"theme\""));
         assert!(from_json(r#"{ "showHiddenFiles": "yes" }"#).is_err());
         assert!(from_json("[]").unwrap_err().contains("JSON object"));
+        assert!(from_json(r#"{ "sidebarWidth": 40 }"#)
+            .unwrap_err()
+            .contains("\"sidebarWidth\""));
     }
 }

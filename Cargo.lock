@@ -2345,6 +2345,7 @@ dependencies = [
 name = "mtp-core"
 version = "0.1.0"
 dependencies = [
+ "futures-lite",
  "nusb",
  "thiserror 2.0.21",
 ]

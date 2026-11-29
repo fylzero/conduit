@@ -8,5 +8,6 @@ edition.workspace = true
 repository.workspace = true
 
 [dependencies]
+futures-lite = "2"
 nusb = "0.2"
 thiserror = "2.0.21"

@@ -46,6 +46,12 @@ impl MtpDeviceInfo {
         }
     }
 
+    /// Stable id for this USB device while it stays plugged in; matches
+    /// [`UsbEvent::Disconnected`].
+    pub fn id(&self) -> nusb::DeviceId {
+        self.usb.id()
+    }
+
     /// Claim the MTP interface. Fails with [`Error::InterfaceBusy`] if
     /// another process (usually `ptpcamerad` on macOS) holds it.
     pub fn open(&self) -> Result<MtpDevice> {
@@ -87,6 +93,25 @@ impl MtpDeviceInfo {
             operations: None,
         })
     }
+}
+
+/// A USB device was plugged in or unplugged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UsbEvent {
+    /// Some device appeared; call [`list_devices`] to see if it is a phone.
+    Connected,
+    Disconnected(nusb::DeviceId),
+}
+
+/// Block on USB hotplug events, forever. Run it on its own thread.
+pub fn watch_usb() -> Result<impl Iterator<Item = UsbEvent>> {
+    let watch = nusb::watch_devices()?;
+    Ok(
+        futures_lite::stream::block_on(watch).map(|event| match event {
+            nusb::hotplug::HotplugEvent::Connected(_) => UsbEvent::Connected,
+            nusb::hotplug::HotplugEvent::Disconnected(id) => UsbEvent::Disconnected(id),
+        }),
+    )
 }
 
 /// List connected devices that expose an MTP (or PTP) interface.

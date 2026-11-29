@@ -1,5 +1,8 @@
-/** Sizes the way Finder shows them (decimal units). */
-export function formatSize(bytes: number): string {
+/**
+ * Sizes the way Finder shows them (decimal units). Values of 100 or more
+ * drop the decimal unless `decimals` asks for a fixed number of places.
+ */
+export function formatSize(bytes: number, decimals?: number): string {
   if (bytes < 1000) return `${bytes} bytes`;
   const units = ["KB", "MB", "GB", "TB"];
   let v = bytes;
@@ -8,7 +11,8 @@ export function formatSize(bytes: number): string {
     v /= 1000;
     i++;
   } while (v >= 1000 && i < units.length - 1);
-  return `${v >= 100 ? v.toFixed(0) : v.toFixed(1)} ${units[i]}`;
+  const places = decimals ?? (v >= 100 ? 0 : 1);
+  return `${v.toFixed(places)} ${units[i]}`;
 }
 
 /** MTP dates look like "20261127T183436", sometimes with ".0", "Z" or an offset. */

@@ -10,13 +10,19 @@ import Icon from "../components/Icon.vue";
 import * as api from "../api";
 import type { DeviceSummary, Entry, Progress, StorageSummary } from "../api";
 import { formatDate, formatSize } from "../format";
-import { settings } from "../store";
+import { saveSettingsSoon, settings } from "../store";
 
 const props = defineProps<{ active: boolean }>();
 
 type Crumb = { handle: number | null; name: string };
 
-const status = ref<"connecting" | "error" | "ready">("connecting");
+/**
+ * waiting: no phone plugged in (Conduit connects when one appears);
+ * error: a phone is there but couldn't be opened, e.g. another app has it.
+ */
+const status = ref<"connecting" | "waiting" | "error" | "ready">("connecting");
+/** Another app holds the phone; retried on a timer since nothing on USB changes when it lets go. */
+const busy = computed(() => status.value === "error" && /in use by another app/.test(error.value));
 const error = ref("");
 const device = ref<DeviceSummary | null>(null);
 const storage = ref<StorageSummary | null>(null);
@@ -41,17 +47,56 @@ const selectedFiles = computed(() =>
 const fileCount = computed(() => entries.value.length);
 const hiddenCount = computed(() => allEntries.value.length - entries.value.length);
 
-async function connect() {
-  status.value = "connecting";
-  error.value = "";
+let connecting = false;
+
+async function connect({ quiet = false } = {}) {
+  if (connecting) return;
+  connecting = true;
+  /* Background retries keep the current screen instead of flashing the spinner. */
+  if (!quiet) status.value = "connecting";
   try {
     device.value = await api.connect();
+    error.value = "";
     status.value = "ready";
     const first = device.value.storages[0];
     if (first) await openStorage(first);
   } catch (e) {
     error.value = String(e);
-    status.value = "error";
+    status.value = /^No phone found/.test(error.value) ? "waiting" : "error";
+  } finally {
+    connecting = false;
+  }
+}
+
+/** The phone went away: back to waiting for one, keeping nothing stale. */
+function lost() {
+  device.value = null;
+  storage.value = null;
+  path.value = [];
+  allEntries.value = [];
+  selected.value = new Set();
+  anchor.value = null;
+  error.value = "";
+  status.value = "waiting";
+}
+
+/**
+ * Runs every two seconds: shows a locked phone's storage once it's
+ * unlocked, and retries while another app holds the phone.
+ */
+async function poll() {
+  if (status.value === "ready" && device.value && !device.value.storages.length) {
+    try {
+      const storages = await api.refreshStorages();
+      if (storages.length && device.value) {
+        device.value = { ...device.value, storages };
+        await openStorage(storages[0]);
+      }
+    } catch {
+      /* an unplug is reported separately */
+    }
+  } else if (busy.value) {
+    await connect({ quiet: true });
   }
 }
 
@@ -73,10 +118,7 @@ async function load() {
   } catch (e) {
     allEntries.value = [];
     listError.value = String(e);
-    if (/No phone connected|USB|timed out/.test(listError.value)) {
-      error.value = listError.value;
-      status.value = "error";
-    }
+    if (/No phone connected|USB|timed out/.test(listError.value)) lost();
   } finally {
     loading.value = false;
   }
@@ -161,16 +203,66 @@ function onKey(ev: KeyboardEvent) {
   }
 }
 
-let unlisten: UnlistenFn | undefined;
+const unlisten: UnlistenFn[] = [];
+let pollTimer: ReturnType<typeof setInterval> | undefined;
 onMounted(async () => {
-  unlisten = await api.onProgress((p) => (progress.value = p));
   window.addEventListener("keydown", onKey);
-  connect();
+  unlisten.push(
+    await api.onProgress((p) => (progress.value = p)),
+    await api.onPhoneConnected(() => {
+      if (status.value !== "ready") void connect();
+    }),
+    await api.onPhoneDisconnected(lost),
+  );
+  pollTimer = setInterval(() => void poll(), 2000);
+  void connect();
 });
 onUnmounted(() => {
-  unlisten?.();
+  unlisten.forEach((fn) => fn());
+  clearInterval(pollTimer);
   window.removeEventListener("keydown", onKey);
 });
+
+/* ---- Sidebar width: drag its right edge, double-click to reset ---- */
+
+const SIDEBAR_MIN = 160;
+const SIDEBAR_MAX = 360;
+const SIDEBAR_DEFAULT = 208;
+const clampWidth = (w: number) => Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w)));
+
+/** While dragging, the live width; otherwise the saved one. */
+const dragWidth = ref<number | null>(null);
+const sidebarWidth = computed(() => dragWidth.value ?? settings.value?.sidebarWidth ?? SIDEBAR_DEFAULT);
+let dragStartX = 0;
+let dragStartWidth = 0;
+
+function startResize(event: PointerEvent) {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  dragStartX = event.clientX;
+  dragStartWidth = sidebarWidth.value;
+  dragWidth.value = dragStartWidth;
+  (event.target as HTMLElement).setPointerCapture(event.pointerId);
+  document.body.classList.add("is-resizing-x");
+}
+
+function onResize(event: PointerEvent) {
+  if (dragWidth.value === null) return;
+  dragWidth.value = clampWidth(dragStartWidth + event.clientX - dragStartX);
+}
+
+function endResize() {
+  if (dragWidth.value === null) return;
+  saveSidebarWidth(dragWidth.value);
+  dragWidth.value = null;
+  document.body.classList.remove("is-resizing-x");
+}
+
+function saveSidebarWidth(width: number) {
+  if (!settings.value || settings.value.sidebarWidth === width) return;
+  settings.value.sidebarWidth = width;
+  saveSettingsSoon();
+}
 
 function usedPct(s: StorageSummary) {
   return s.capacityBytes ? ((s.capacityBytes - s.freeBytes) / s.capacityBytes) * 100 : 0;
@@ -183,19 +275,39 @@ function usedPct(s: StorageSummary) {
       <div class="spinner" />
       <p>Looking for your phone…</p>
     </template>
-    <template v-else>
-      <h1>No phone connected</h1>
-      <p class="message">{{ error }}</p>
+    <template v-else-if="status === 'waiting'">
+      <Icon name="phone" class="connect-icon" />
+      <h1>Connect your Android phone</h1>
+      <p class="message">Plug it in with a USB cable. Conduit opens it as soon as it shows up.</p>
       <ul class="tips">
         <li>Unlock the phone and set USB mode to <b>Transferring files</b>.</li>
         <li>Quit Android File Transfer, Photos and Image Capture if they are open.</li>
       </ul>
-      <button class="primary" @click="connect">Try again</button>
+    </template>
+    <template v-else>
+      <Icon name="phone" class="connect-icon" />
+      <h1>{{ busy ? "Your phone is in use" : "Couldn't open your phone" }}</h1>
+      <p class="message">{{ error }}</p>
+      <p v-if="busy" class="message">Conduit keeps trying and opens it once it's free.</p>
+      <button v-else class="primary" @click="connect()">Try again</button>
     </template>
   </div>
 
-  <div v-else class="browser-layout">
+  <div v-else class="browser-layout" :style="{ '--sidebar-width': `${sidebarWidth}px` }">
     <aside class="sidebar">
+      <div
+        class="pane-resize"
+        :class="{ active: dragWidth !== null }"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize the sidebar"
+        title="Drag to resize. Double-click to reset."
+        @pointerdown="startResize"
+        @pointermove="onResize"
+        @pointerup="endResize"
+        @pointercancel="endResize"
+        @dblclick="saveSidebarWidth(SIDEBAR_DEFAULT)"
+      />
       <div class="device">{{ device?.name }}</div>
       <button
         v-for="s in device?.storages"
@@ -204,18 +316,39 @@ function usedPct(s: StorageSummary) {
         :class="{ active: storage?.id === s.id }"
         @click="openStorage(s)"
       >
-        <span class="label">{{ s.label }}</span>
+        <span class="label ellipsis" :title="s.label">{{ s.label }}</span>
+        <span class="usage">
+          <span>{{ Math.round(usedPct(s)) }}% used</span>
+          <span>{{ formatSize(s.capacityBytes - s.freeBytes, 1) }} / {{ formatSize(s.capacityBytes) }}</span>
+        </span>
         <span class="bar"><span :style="{ width: usedPct(s) + '%' }" /></span>
-        <span class="free">{{ formatSize(s.freeBytes) }} free of {{ formatSize(s.capacityBytes) }}</span>
       </button>
-      <p v-if="!device?.storages.length" class="hint">
-        No storage visible. Unlock the phone, then reconnect.
-      </p>
-      <div class="spacer" />
-      <button class="link" @click="connect">Reconnect</button>
+      <p v-if="!device?.storages.length" class="hint">Waiting for access to files…</p>
     </aside>
 
-    <main class="browser">
+    <!--
+      Connected, but the phone shares no storage. Android answers the same
+      way whether it's locked or its USB mode isn't file transfer, so both
+      steps are shown. The storage opens on its own once allowed (see poll).
+    -->
+    <main v-if="!device?.storages.length" class="browser setup">
+      <div class="connect">
+        <Icon name="phone" class="connect-icon" />
+        <h1>Allow access to your phone's files</h1>
+        <p class="message">
+          {{ device?.name ?? "Your phone" }} is connected but isn't sharing its files yet. On the phone:
+        </p>
+        <ol class="steps">
+          <li>Unlock it.</li>
+          <li>Swipe down from the top and tap the <b>USB</b> notification, such as “Charging this device via USB”.</li>
+          <li>Choose <b>Transferring files</b> (or <b>File transfer</b>).</li>
+          <li>If it asks “Allow access to phone data?”, tap <b>Allow</b>.</li>
+        </ol>
+        <p class="message small">Your files appear here as soon as the phone allows it.</p>
+      </div>
+    </main>
+
+    <main v-else class="browser">
       <header class="toolbar">
         <button class="icon-btn" :disabled="path.length < 2" title="Back (⌘↑)" aria-label="Back" @click="goUp">
           <Icon name="back" />
