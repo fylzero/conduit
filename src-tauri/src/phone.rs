@@ -83,6 +83,9 @@ pub fn watch(app: AppHandle, phone: Phone) {
                         }
                         // Only tell the page about phones, not every mouse or drive.
                         if mtp_core::list_devices().is_ok_and(|found| !found.is_empty()) {
+                            if crate::background::enabled(&app) {
+                                crate::background::show_main(&app);
+                            }
                             let _ = app.emit(PHONE_CONNECTED, ());
                         }
                     });

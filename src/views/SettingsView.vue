@@ -3,7 +3,7 @@ import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import Icon from "../components/Icon.vue";
 import JsonEditor from "../components/JsonEditor.vue";
 import * as api from "../api";
@@ -42,6 +42,19 @@ async function revealSettingsFile() {
 }
 
 /* ---- General ---- */
+
+/* Android File Transfer's helper also opens on plug-in and grabs the phone. */
+const aftAgent = ref(false);
+api
+  .androidFileTransferAgent()
+  .then((found) => (aftAgent.value = found))
+  .catch(() => {});
+
+function openLoginItems() {
+  void openUrl("x-apple.systempreferences:com.apple.LoginItems-Settings.extension").catch((e) =>
+    showToast(errorMessage(e), "error"),
+  );
+}
 
 async function chooseDownloadDir() {
   const picked = await open({
@@ -205,6 +218,28 @@ function onJsonKeydown(event: KeyboardEvent) {
           </div>
           <div class="row">
             <div class="row-label">
+              Open automatically when phone is connected
+              <small>
+                Conduit starts at login and opens whenever you plug in a phone.
+              </small>
+            </div>
+            <label class="switch">
+              <input v-model="settings.openOnPlugIn" type="checkbox" @change="saveSettingsSoon" />
+              <span />
+            </label>
+          </div>
+          <div v-if="settings.openOnPlugIn && aftAgent" class="row">
+            <div class="notice warn-inline">
+              <Icon name="info" />
+              <div>
+                Android File Transfer's helper is still installed, so it opens too and fights Conduit for the phone.
+                Turn off <b>Android File Transfer Agent</b> in Login Items, or uninstall Android File Transfer.
+              </div>
+              <button @click="openLoginItems">Open Login Items</button>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-label">
               Show hidden files
               <small>Files and folders whose names start with a dot, like .thumbnails.</small>
             </div>
@@ -230,8 +265,13 @@ function onJsonKeydown(event: KeyboardEvent) {
               <small>{{ f.storage }}</small>
             </div>
             <div class="row-control">
-              <button class="ghost" :title="`Remove ${f.path} from Offload`" @click="removeOffloadFolder(i)">
-                Remove
+              <button
+                class="ghost danger icon-only"
+                title="Remove from Offload"
+                :aria-label="`Remove ${f.path} from Offload`"
+                @click="removeOffloadFolder(i)"
+              >
+                <Icon name="trash" />
               </button>
             </div>
           </div>

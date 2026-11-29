@@ -8,6 +8,14 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 pub const OPEN_SETTINGS_ID: &str = "open-settings";
 pub const CLOSE_TAB_OR_WINDOW_ID: &str = "close-tab-or-window";
+/*
+ * Not the predefined Quit: that sends terminate: straight to NSApp, which
+ * ends the process before Tauri can stop it. This one lets "Open
+ * automatically when phone is connected" turn ⌘Q into closing the
+ * window, so Conduit is still
+ * there for the next phone.
+ */
+pub const QUIT_ID: &str = "app-quit";
 
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let pkg_info = app.package_info();
@@ -26,6 +34,20 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         "Settings…",
         true,
         Some("CmdOrCtrl+,"),
+    )?;
+    let close = MenuItem::with_id(
+        app,
+        CLOSE_TAB_OR_WINDOW_ID,
+        "Close",
+        true,
+        Some("CmdOrCtrl+W"),
+    )?;
+    let quit = MenuItem::with_id(
+        app,
+        QUIT_ID,
+        format!("Quit {}", pkg_info.name),
+        true,
+        Some("CmdOrCtrl+Q"),
     )?;
 
     Menu::with_items(
@@ -46,15 +68,10 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                     &PredefinedMenuItem::hide_others(app, None)?,
                     &PredefinedMenuItem::show_all(app, None)?,
                     &PredefinedMenuItem::separator(app)?,
-                    &PredefinedMenuItem::quit(app, None)?,
+                    &quit,
                 ],
             )?,
-            &Submenu::with_items(
-                app,
-                "File",
-                true,
-                &[&PredefinedMenuItem::close_window(app, None)?],
-            )?,
+            &Submenu::with_items(app, "File", true, &[&close])?,
             &Submenu::with_items(
                 app,
                 "Edit",
@@ -89,13 +106,20 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 }
 
 pub fn handle_event(app: &AppHandle, id: &str) {
+    if id == QUIT_ID {
+        if crate::background::enabled(app) {
+            crate::background::hide_main(app);
+        } else {
+            app.exit(0);
+        }
+        return;
+    }
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
     match id {
         OPEN_SETTINGS_ID => {
-            let _ = window.show();
-            let _ = window.set_focus();
+            crate::background::show_main(app);
             let _ = window.emit(OPEN_SETTINGS_ID, ());
         }
         CLOSE_TAB_OR_WINDOW_ID => {

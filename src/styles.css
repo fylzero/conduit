@@ -127,6 +127,21 @@ button.ghost {
   border-color: transparent;
 }
 
+/* Destructive actions in red, as in Dispatch, Recon, Shipyard and Lockshot. */
+button.danger {
+  color: var(--bad);
+}
+
+button.danger:hover:not(:disabled) {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+/* A square button holding just an icon, like Dispatch's remove buttons. */
+button.icon-only {
+  padding: 0.35rem;
+}
+
 button.link {
   border: 0;
   padding: 0;
@@ -709,6 +724,18 @@ button.tab-version.active:hover:not(:disabled) {
   border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
   border-radius: 10px;
   background: color-mix(in srgb, var(--warn) 10%, transparent);
+}
+
+/* A notice inside a settings card row. */
+.notice.warn-inline {
+  flex: 1;
+  margin: 0;
+  align-items: center;
+  font-size: 12.5px;
+}
+
+.notice.warn-inline > div {
+  flex: 1;
 }
 
 .notice.bad {

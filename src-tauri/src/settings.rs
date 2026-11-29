@@ -40,6 +40,8 @@ pub struct Settings {
     pub sidebar_width: u32,
     /// Folders Offload empties into the download folder.
     pub offload_folders: Vec<OffloadFolder>,
+    /// Start at login and open automatically when phone is connected.
+    pub open_on_plug_in: bool,
 }
 
 impl Default for Settings {
@@ -50,6 +52,7 @@ impl Default for Settings {
             show_hidden_files: false,
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
             offload_folders: Vec::new(),
+            open_on_plug_in: false,
         }
     }
 }
@@ -210,6 +213,7 @@ pub fn update_settings(
     validate(&settings)?;
     save(&app, &settings)?;
     *state.0.lock().unwrap() = settings.clone();
+    crate::background::apply(&app, &settings)?;
     Ok(settings)
 }
 
@@ -230,6 +234,7 @@ pub fn apply_settings_json(
     let next = from_json(&raw)?;
     save(&app, &next)?;
     *state.0.lock().unwrap() = next.clone();
+    crate::background::apply(&app, &next)?;
     Ok(next)
 }
 

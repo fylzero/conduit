@@ -77,6 +77,8 @@ export interface Settings {
   showHiddenFiles: boolean;
   sidebarWidth: number;
   offloadFolders: OffloadFolder[];
+  /** Start at login and open automatically when phone is connected. */
+  openOnPlugIn: boolean;
 }
 
 export interface OffloadFolderPlan extends OffloadFolder {
@@ -138,6 +140,8 @@ export const settingsJson = () => invoke<string>("settings_json");
 export const applySettingsJson = (raw: string) => invoke<Settings>("apply_settings_json", { raw });
 export const importSettingsJson = (path: string) => invoke<string>("import_settings_json", { path });
 export const exportSettingsJson = (path: string) => invoke<void>("export_settings_json", { path });
+/** Whether Android File Transfer's plug-in helper is installed. */
+export const androidFileTransferAgent = () => invoke<boolean>("android_file_transfer_agent");
 export const ensureSettingsFile = () => invoke<string>("ensure_settings_file");
 
 /** Tauri rejects with a plain string; anything else gets its message. */
