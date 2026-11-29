@@ -2,6 +2,7 @@
 import { onMounted } from "vue";
 import { CHANGELOG } from "../changelog";
 import { useUpdater } from "../composables/useUpdater";
+import { APP_STORE } from "../edition";
 import { showToast } from "../store";
 
 const {
@@ -44,7 +45,7 @@ async function onCheckForUpdates() {
           <h2>Change Log</h2>
           <p class="muted">What shipped in each Conduit release.</p>
         </div>
-        <button type="button" :disabled="busy" @click="onCheckForUpdates">
+        <button v-if="!APP_STORE" type="button" :disabled="busy" @click="onCheckForUpdates">
           <template v-if="status === 'checking'">Checking…</template>
           <template v-else-if="updateReady && availableVersion">Update to v{{ availableVersion }}</template>
           <template v-else>Check for Updates</template>

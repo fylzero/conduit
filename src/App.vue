@@ -10,6 +10,7 @@ import { trackTabs, useTabs } from "./tabs";
 import BrowserView from "./views/BrowserView.vue";
 import { errorMessage } from "./api";
 import { useUpdater } from "./composables/useUpdater";
+import { APP_STORE } from "./edition";
 import { dismissToast, loadSettings, pairingOpen, settings, showToast, toast } from "./store";
 
 const route = useRoute();
@@ -59,7 +60,7 @@ async function onMenuCheckForUpdates() {
 watch(
   () => settings.value !== null,
   (loaded) => {
-    if (loaded && !stopAutoChecks) stopAutoChecks = startAutoChecks(() => settings.value?.autoCheckUpdates ?? true);
+    if (loaded && !stopAutoChecks && !APP_STORE) stopAutoChecks = startAutoChecks(() => settings.value?.autoCheckUpdates ?? true);
   },
 );
 

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements for the Mac App Store edition (scripts/build-appstore.sh).
+  The release build adds com.apple.application-identifier and
+  com.apple.developer.team-identifier, which must match the provisioning
+  profile; local test builds leave them out so an ad-hoc signature runs.
+-->
+<plist version="1.0">
+<dict>
+  <!-- Required for every Mac App Store app. -->
+  <key>com.apple.security.app-sandbox</key>
+  <true/>
+  <!-- Talk MTP to the phone over USB (nusb / IOKit). -->
+  <key>com.apple.security.device.usb</key>
+  <true/>
+  <!-- Connect over WiFi: ADB over TLS to the phone, pairing, and the mDNS browse. -->
+  <key>com.apple.security.network.client</key>
+  <true/>
+  <key>com.apple.security.network.server</key>
+  <true/>
+  <!-- The default download folder. -->
+  <key>com.apple.security.files.downloads.read-write</key>
+  <true/>
+  <!-- A download folder or settings file picked in an open or save panel. -->
+  <key>com.apple.security.files.user-selected.read-write</key>
+  <true/>
+  <!-- Keep access to the picked download folder after a restart (sandbox.rs). -->
+  <key>com.apple.security.files.bookmarks.app-scope</key>
+  <true/>
+</dict>
+</plist>

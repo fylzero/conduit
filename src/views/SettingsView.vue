@@ -10,6 +10,7 @@ import * as api from "../api";
 import { errorMessage } from "../api";
 import { env, pairingOpen, saveSettingsSoon, settings, showToast } from "../store";
 import { THEME_OPTIONS } from "../theme";
+import { APP_STORE } from "../edition";
 
 const SECTIONS = [
   { id: "general", label: "General", icon: "settings" },
@@ -260,7 +261,7 @@ function onJsonKeydown(event: KeyboardEvent) {
               <button @click="pairingOpen = true"><Icon name="wifi" /> Pair…</button>
             </div>
           </div>
-          <div class="row">
+          <div v-if="!APP_STORE" class="row">
             <div class="row-label">
               Check for updates automatically
               <small>

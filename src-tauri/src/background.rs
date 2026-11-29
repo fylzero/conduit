@@ -8,20 +8,34 @@
 
 use std::path::PathBuf;
 
-use tauri::{AppHandle, Manager, Runtime};
+#[cfg(not(feature = "app-store"))]
+use tauri::Runtime;
+use tauri::{AppHandle, Manager};
+#[cfg(not(feature = "app-store"))]
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::settings::{Settings, SettingsState};
 
 /// Passed by the login item, so a start at login opens no window.
+#[cfg_attr(feature = "app-store", allow(dead_code))]
 pub const HIDDEN_ARG: &str = "--hidden";
 
+#[cfg(not(feature = "app-store"))]
 pub fn autostart_plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
     let builder = tauri_plugin_autostart::Builder::new().args([HIDDEN_ARG]);
     // A Launch Agent needs no Automation permission, unlike AppleScript.
     #[cfg(target_os = "macos")]
     let builder = builder.macos_launcher(tauri_plugin_autostart::MacosLauncher::LaunchAgent);
     builder.build()
+}
+
+/// Whether the login item started this launch. The App Store edition's
+/// login item can't pass arguments, so macOS's launch event says instead.
+pub fn launched_at_login() -> bool {
+    #[cfg(feature = "app-store")]
+    return crate::sandbox::launched_as_login_item();
+    #[cfg(not(feature = "app-store"))]
+    std::env::args().any(|a| a == HIDDEN_ARG)
 }
 
 /// Whether the setting is on right now.
@@ -56,6 +70,19 @@ fn set_launch_at_login(app: &AppHandle, enabled: bool) -> Result<(), String> {
     if cfg!(debug_assertions) {
         return Ok(());
     }
+    #[cfg(feature = "app-store")]
+    {
+        let _ = app;
+        crate::sandbox::set_login_item(enabled)
+    }
+    #[cfg(not(feature = "app-store"))]
+    {
+        set_launch_agent(app, enabled)
+    }
+}
+
+#[cfg(not(feature = "app-store"))]
+fn set_launch_agent(app: &AppHandle, enabled: bool) -> Result<(), String> {
     let launcher = app.autolaunch();
     if launcher.is_enabled().unwrap_or(!enabled) == enabled {
         return Ok(());

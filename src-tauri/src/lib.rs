@@ -4,6 +4,8 @@ mod device;
 mod menu;
 mod offload;
 mod phone;
+#[cfg(feature = "app-store")]
+mod sandbox;
 mod settings;
 mod wifi;
 
@@ -11,14 +13,19 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_process::init());
+    // The App Store edition is updated by the App Store, and its login item
+    // goes through SMAppService (sandbox.rs), which works in the sandbox.
+    #[cfg(not(feature = "app-store"))]
+    let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(background::autostart_plugin())
+        .plugin(background::autostart_plugin());
+    builder
         // Replace Tauri's default menu so Settings… gets ⌘, (macOS).
         .menu(menu::build)
         .on_menu_event(|app, event| menu::handle_event(app, event.id().as_ref()))
@@ -29,13 +36,17 @@ pub fn run() {
         .setup(|app| {
             let loaded = settings::load(app.handle());
             *app.state::<settings::SettingsState>().0.lock().unwrap() = loaded.clone();
+            // Reopen the chosen download folder, which the sandbox only
+            // allows through the bookmark saved when it was picked.
+            #[cfg(feature = "app-store")]
+            sandbox::restore_folder_access(app.handle(), &loaded.download_dir);
             if let Err(e) = background::apply(app.handle(), &loaded) {
                 eprintln!("{e}");
             }
             wifi::apply(app.handle(), &loaded);
             // The window starts hidden (tauri.conf.json). Show it, unless the
             // login item started Conduit to wait in the menu bar.
-            let at_login = std::env::args().any(|a| a == background::HIDDEN_ARG);
+            let at_login = background::launched_at_login();
             if at_login && loaded.open_on_plug_in {
                 background::hide_main(app.handle());
             } else {

@@ -11,6 +11,11 @@ repository.workspace = true
 name = "conduit_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# The Mac App Store edition: sandboxed, no GitHub updater, login item through
+# SMAppService. Built by scripts/build-appstore.sh.
+app-store = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

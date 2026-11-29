@@ -187,10 +187,18 @@ fn capitalize(text: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The Downloads folder. In the App Sandbox the home folder is the app's
+/// container, whose Downloads is a link to the real one; follow it so the
+/// real path is used and shown.
+fn default_download_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    Ok(fs::canonicalize(&dir).unwrap_or(dir))
+}
+
 /// The folder downloads go to.
 pub fn download_dir(app: &AppHandle, settings: &Settings) -> Result<PathBuf, String> {
     if settings.download_dir.is_empty() {
-        app.path().download_dir().map_err(|e| e.to_string())
+        default_download_dir(app)
     } else {
         Ok(PathBuf::from(&settings.download_dir))
     }
@@ -201,9 +209,7 @@ pub fn bootstrap(app: AppHandle, state: State<SettingsState>) -> Result<Bootstra
     Ok(Bootstrap {
         settings: state.0.lock().unwrap().clone(),
         settings_path: path(&app)?.display().to_string(),
-        default_download_dir: app
-            .path()
-            .download_dir()
+        default_download_dir: default_download_dir(&app)
             .map(|p| p.display().to_string())
             .unwrap_or_default(),
     })
@@ -218,6 +224,10 @@ pub fn update_settings(
 ) -> Result<Settings, String> {
     validate(&settings)?;
     save(&app, &settings)?;
+    // The open panel's access to a newly picked folder ends when Conduit
+    // quits; a bookmark keeps it (App Store edition only).
+    #[cfg(feature = "app-store")]
+    crate::sandbox::remember_folder(&app, &settings.download_dir);
     *state.0.lock().unwrap() = settings.clone();
     crate::background::apply(&app, &settings)?;
     crate::wifi::apply(&app, &settings);

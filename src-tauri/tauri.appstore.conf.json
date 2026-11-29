@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "identifier": "com.razorkode.conduit",
+  "build": {
+    "beforeBuildCommand": "VITE_APP_STORE=1 bun run build",
+    "features": ["app-store"]
+  },
+  "bundle": {
+    "targets": ["app"],
+    "createUpdaterArtifacts": false,
+    "macOS": {
+      "entitlements": "Conduit.appstore.entitlements"
+    }
+  }
+}
