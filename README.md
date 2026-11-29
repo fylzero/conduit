@@ -1,12 +1,18 @@
-# Conduit
+<p align="center">
+  <img src="app-icon.png" alt="Conduit" width="240" height="240">
+</p>
 
-Move files between your Mac and your Android phone over USB.
+<h1 align="center">Conduit</h1>
+
+<p align="center">
+  Move files between your Mac and your Android phone over USB.
+</p>
 
 macOS has no built-in support for MTP, the protocol Android phones use for file
 transfer. Conduit fills that gap: plug in your phone, browse its storage, and
 drag files in and out.
 
-> **Status:** early development. Nothing works yet.
+> **Status:** early development. Browsing and downloading work; uploads are next.
 
 ## Platform
 
