@@ -14,7 +14,7 @@ export const CHANGELOG: ChangelogRelease[] = [
       "Browse folders with breadcrumbs, select files like in Finder (⌘-click, Shift-click, ⌘A) and download them with Download, a double-click or Return. Downloads show progress and can be cancelled.",
       "Large files work, including videos over 4 GB.",
       "If another app is holding the phone, such as Android File Transfer, Photos or Image Capture, Conduit says which to quit.",
-      "A title bar like Lockshot, Recon and Shipyard: the version opens this change log, and the cog opens Settings. Click either again, or press Escape, to go back to your files.",
+      "A title bar like Lockshot, Recon and Shipyard: the version opens this change log, and the cog, or Settings… (⌘,) in the Conduit menu, opens Settings. Click either again, or press Escape, to go back to your files.",
       "Settings: choose the download folder, show hidden files, and pick a light, dark or system theme. Edit them as JSON, or import and export them as a file.",
     ],
   },

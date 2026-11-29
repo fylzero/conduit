@@ -1,3 +1,4 @@
+mod menu;
 mod phone;
 mod settings;
 
@@ -9,6 +10,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        // Replace Tauri's default menu so Settings… gets ⌘, (macOS).
+        .menu(menu::build)
+        .on_menu_event(|app, event| menu::handle_event(app, event.id().as_ref()))
         .manage(phone::Phone::default())
         .manage(settings::SettingsState::default())
         .setup(|app| {

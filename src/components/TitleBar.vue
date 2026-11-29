@@ -6,6 +6,7 @@
  * Clicking the version or the cog again goes back to the file browser.
  */
 import { getVersion } from "@tauri-apps/api/app";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { onBeforeUnmount, onMounted, ref } from "vue";
@@ -46,6 +47,16 @@ function toggle(target: "settings" | "changelog") {
   }
 }
 
+/* Settings… (⌘,) in the app menu: always opens, never toggles closed. */
+let unlistenSettings: (() => void) | undefined;
+void listen("open-settings", () => {
+  if (route.name !== "settings") void router.push(lastSettings);
+})
+  .then((fn) => (unlistenSettings = fn))
+  .catch(() => {
+    /* not running in Tauri */
+  });
+
 router.afterEach((to) => {
   if (to.name === "settings") lastSettings = to.fullPath;
 });
@@ -73,7 +84,10 @@ onMounted(async () => {
   }
 });
 
-onBeforeUnmount(() => unlistenResize?.());
+onBeforeUnmount(() => {
+  unlistenResize?.();
+  unlistenSettings?.();
+});
 </script>
 
 <template>
