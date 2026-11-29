@@ -1,16 +1,34 @@
 mod phone;
+mod settings;
+
+use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .manage(phone::Phone::default())
+        .manage(settings::SettingsState::default())
+        .setup(|app| {
+            let loaded = settings::load(app.handle());
+            *app.state::<settings::SettingsState>().0.lock().unwrap() = loaded;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             phone::connect,
             phone::disconnect,
             phone::list_folder,
             phone::download,
             phone::cancel_download,
+            settings::bootstrap,
+            settings::update_settings,
+            settings::settings_json,
+            settings::apply_settings_json,
+            settings::import_settings_json,
+            settings::export_settings_json,
+            settings::ensure_settings_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Conduit");

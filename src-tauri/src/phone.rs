@@ -10,7 +10,9 @@ use std::sync::{Arc, Mutex};
 
 use mtp_core::MtpDevice;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
+
+use crate::settings::{self, SettingsState};
 
 #[derive(Default, Clone)]
 pub struct Phone {
@@ -177,15 +179,24 @@ pub async fn list_folder(
     .await
 }
 
-/// Download files into ~/Downloads, one after another. Emits
-/// `download-progress` events and returns the saved paths.
+/// Download files into the download folder from settings (Downloads by
+/// default), one after another. Emits `download-progress` events and
+/// returns the saved paths.
 #[tauri::command]
 pub async fn download(
     app: AppHandle,
     phone: State<'_, Phone>,
+    prefs: State<'_, SettingsState>,
     items: Vec<DownloadItem>,
 ) -> Result<Vec<PathBuf>, String> {
-    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    let current = prefs.0.lock().unwrap().clone();
+    let dir = settings::download_dir(&app, &current)?;
+    if !dir.is_dir() {
+        return Err(format!(
+            "The download folder {} doesn't exist. Choose another in Settings.",
+            dir.display()
+        ));
+    }
     phone.cancel.store(false, Ordering::SeqCst);
     let cancel = phone.cancel.clone();
 
