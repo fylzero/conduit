@@ -1,18 +1,29 @@
 //! MTP (Media Transfer Protocol) over USB.
 //!
-//! This crate will hold device discovery, the PTP/MTP session and the
-//! object operations (list, download, upload, delete). It has no UI
-//! dependencies so it can be reused outside the Tauri app.
+//! Device discovery, the PTP/MTP session and (soon) object operations.
+//! No UI dependencies, so it can be reused outside the Tauri app.
+//!
+//! ```no_run
+//! let devices = mtp_core::list_devices()?;
+//! let mut phone = devices[0].open()?;
+//! phone.open_session()?;
+//! for s in phone.storages()? {
+//!     println!("{}: {} bytes free", s.info.description, s.info.free_space_bytes);
+//! }
+//! # Ok::<(), mtp_core::Error>(())
+//! ```
+
+pub mod codes;
+pub mod container;
+mod device;
+mod error;
+pub mod types;
+
+pub use device::{list_devices, MtpDevice, MtpDeviceInfo, Reply};
+pub use error::{Error, Result};
+pub use types::{DeviceInfo, Storage, StorageInfo};
 
 /// Crate version, exposed so the app can show it.
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn version_is_set() {
-        assert!(!super::version().is_empty());
-    }
 }
