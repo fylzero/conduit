@@ -22,6 +22,9 @@ const PATHS: Record<string, string> = {
   trash: "M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3",
   /* A memory card: notched corner and contacts. */
   sdcard: "M9 3h6l4 4v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a4 4 0 0 1 4-4zM9 7v3M12 7v3M15 8v2",
+  /* Offload: an arrow down into a tray. */
+  offload: "M12 3v11M7.5 9.5 12 14l4.5-4.5M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4",
+  close: "M6 6l12 12M18 6L6 18",
   phone: "M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 18h2",
 };
 

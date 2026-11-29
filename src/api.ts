@@ -51,15 +51,72 @@ export const download = (storageId: number, items: Pick<Entry, "handle" | "name"
 /** Delete files and folders on the phone; folders go with everything in them. */
 export const deleteObjects = (storageId: number, items: Pick<Entry, "handle" | "isFolder">[]) =>
   invoke<void>("delete_objects", { storageId, items });
+/** Stops a download or an offload at the next chunk. */
 export const cancelDownload = () => invoke<void>("cancel_download");
+/** Read the offload folders and check space; copies and deletes nothing. */
+export const planOffload = () => invoke<OffloadPlan>("plan_offload");
+/** Carry out the last plan: copy, check, then remove each file from the phone. */
+export const runOffload = () => invoke<OffloadResult>("run_offload");
+export const discardOffload = () => invoke<void>("discard_offload");
+export const onOffloadProgress = (cb: (p: OffloadProgress) => void): Promise<UnlistenFn> =>
+  listen<OffloadProgress>("offload-progress", (e) => cb(e.payload));
 export const onProgress = (cb: (p: Progress) => void): Promise<UnlistenFn> =>
   listen<Progress>("download-progress", (e) => cb(e.payload));
+
+/** A phone folder whose files Offload moves to the Mac. */
+export interface OffloadFolder {
+  /** The storage's name, like "Internal storage". */
+  storage: string;
+  /** Path from that storage's top, like "DCIM/Camera". */
+  path: string;
+}
 
 export interface Settings {
   theme: "system" | "light" | "dark";
   downloadDir: string;
   showHiddenFiles: boolean;
   sidebarWidth: number;
+  offloadFolders: OffloadFolder[];
+}
+
+export interface OffloadFolderPlan extends OffloadFolder {
+  /** False if this phone has no such folder. */
+  found: boolean;
+  files: number;
+  bytes: number;
+}
+
+export interface OffloadPlan {
+  folders: OffloadFolderPlan[];
+  files: number;
+  bytes: number;
+  /** Already on the Mac at the same size: only removed from the phone. */
+  alreadyOnMac: number;
+  bytesToCopy: number;
+  dest: string;
+  freeBytes: number;
+  enoughSpace: boolean;
+}
+
+export interface OffloadProgress {
+  phase: "scanning" | "moving";
+  /** The folder being read, or the file being moved (its phone path). */
+  name: string;
+  index: number;
+  count: number;
+  doneBytes: number;
+  totalBytes: number;
+  /** Files removed from the phone so far. */
+  deleted: number;
+}
+
+export interface OffloadResult {
+  moved: number;
+  alreadyOnMac: number;
+  notDeleted: number;
+  bytes: number;
+  cancelled: boolean;
+  dest: string;
 }
 
 export interface Bootstrap {

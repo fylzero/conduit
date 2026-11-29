@@ -61,6 +61,15 @@ function resetDownloadDir() {
   saveSettingsSoon();
 }
 
+/* ---- Offload ---- */
+
+function removeOffloadFolder(index: number) {
+  if (!settings.value) return;
+  const [removed] = settings.value.offloadFolders.splice(index, 1);
+  saveSettingsSoon();
+  if (removed) showToast(`Removed ${removed.path} from Offload.`);
+}
+
 /* ---- JSON ---- */
 
 const JSON_FILTERS = [{ name: "JSON", extensions: ["json"] }];
@@ -173,7 +182,7 @@ function onJsonKeydown(event: KeyboardEvent) {
       <!-- General -->
       <template v-if="section === 'general'">
         <h2>General</h2>
-        <p class="muted">Where downloads go and what the file list shows.</p>
+        <p class="muted">Where downloads and offloads go, and what the file list shows.</p>
 
         <div class="card">
           <div class="row">
@@ -203,6 +212,28 @@ function onJsonKeydown(event: KeyboardEvent) {
               <input v-model="settings.showHiddenFiles" type="checkbox" @change="saveSettingsSoon" />
               <span />
             </label>
+          </div>
+        </div>
+
+        <h3 class="settings-sub">Offload</h3>
+        <p class="muted settings-note">
+          Offload moves every file in these folders into the download folder, in the same folders as on the phone,
+          then removes them from the phone. The folders themselves stay. Add one by right-clicking it in your files.
+        </p>
+        <div class="card">
+          <div v-if="!settings.offloadFolders.length" class="row">
+            <div class="row-label muted">No folders yet. Right-click a folder and choose Add to Offload.</div>
+          </div>
+          <div v-for="(f, i) in settings.offloadFolders" :key="`${f.storage}/${f.path}`" class="row">
+            <div class="row-label">
+              {{ f.path }}
+              <small>{{ f.storage }}</small>
+            </div>
+            <div class="row-control">
+              <button class="ghost" :title="`Remove ${f.path} from Offload`" @click="removeOffloadFolder(i)">
+                Remove
+              </button>
+            </div>
           </div>
         </div>
 

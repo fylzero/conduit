@@ -549,6 +549,7 @@ dependencies = [
 name = "conduit"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "mtp-core",
  "serde",
  "serde_json",

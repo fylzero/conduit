@@ -25,6 +25,7 @@
   --warn: #e6c07b;
   --chip: #2c3444;
   --shadow-strong: rgb(0 0 0 / 0.45);
+  --backdrop: rgb(6 8 12 / 0.55);
   --font-code: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 14px;
@@ -58,6 +59,7 @@
   --warn: #b07a12;
   --chip: #e4e8ef;
   --shadow-strong: rgb(15 23 42 / 0.16);
+  --backdrop: rgb(15 23 42 / 0.25);
 }
 
 * {
@@ -478,6 +480,16 @@ button.tab-version.active:hover:not(:disabled) {
 
 .settings-body > p {
   margin: 0 0 1.25rem;
+}
+
+.settings-body h3.settings-sub {
+  margin: 1.5rem 0 0.25rem;
+  font-size: 0.95rem;
+}
+
+.settings-body > p.settings-note {
+  margin: 0 0 0.75rem;
+  font-size: 12.5px;
 }
 
 /* The JSON section fills the height, and its editor scrolls instead. */
@@ -988,8 +1000,7 @@ button.tab-version.active:hover:not(:disabled) {
 /* The track is a tint of the text colour rather than a fixed grey, so the
    whole bar shows on the sidebar, a hovered storage and the selected one
    (whose background is nearly the same as --chip). */
-.bar,
-.progress {
+.bar {
   display: block;
   height: 4px;
   border-radius: 2px;
@@ -997,8 +1008,7 @@ button.tab-version.active:hover:not(:disabled) {
   overflow: hidden;
 }
 
-.bar > span,
-.progress > span {
+.bar > span {
   display: block;
   height: 100%;
   background: var(--accent);
@@ -1193,11 +1203,6 @@ button.icon-btn:hover:not(:disabled) {
   flex: 1;
 }
 
-.status .progress {
-  width: 160px;
-  flex: none;
-}
-
 /* ---- Right-click menu (the menu look Lockshot uses) ---- */
 
 .menu-pop {
@@ -1272,4 +1277,284 @@ button.icon-btn:hover:not(:disabled) {
   height: 1px;
   margin: 0.25rem 0.4rem;
   background: var(--border);
+}
+
+/* ---- Transfer panel: a download or offload in progress ---- */
+
+.transfer {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  margin: 0 0.75rem 0.6rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-raised);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow-strong) 60%, transparent);
+}
+
+.transfer-icon {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent-text);
+}
+
+.transfer.offload .transfer-icon {
+  background: color-mix(in srgb, var(--olive) 22%, transparent);
+  color: var(--olive);
+}
+
+.transfer-icon .icon {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.spinner.small {
+  width: 16px;
+  height: 16px;
+}
+
+.transfer-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.transfer-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.transfer-name {
+  font-size: 12px;
+  color: var(--text-soft);
+}
+
+.transfer-bar {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  overflow: hidden;
+}
+
+.transfer-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+  transition: width 0.2s linear;
+}
+
+.transfer.offload .transfer-bar > span {
+  background: var(--olive);
+}
+
+/* Reading folders: a band sweeps across instead of a fill. */
+.transfer-bar.indeterminate > span {
+  position: absolute;
+  width: 30%;
+  animation: sweep 1.2s ease-in-out infinite;
+}
+
+@keyframes sweep {
+  from {
+    left: -30%;
+  }
+  to {
+    left: 100%;
+  }
+}
+
+.transfer-stats {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.transfer-count {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.transfer-cancel {
+  flex-shrink: 0;
+}
+
+/* ---- Offload ---- */
+
+.offload {
+  margin-top: 0.75rem;
+  padding: 0.75rem 0.6rem 0;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.offload-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-soft);
+}
+
+.offload-list,
+.offload-plan {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.offload-list li,
+.offload-plan li {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-soft);
+}
+
+.offload-list li .icon,
+.offload-plan li .icon {
+  color: var(--olive);
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+.offload-list li .ellipsis,
+.offload-plan li .ellipsis {
+  flex: 1;
+}
+
+.offload-list li.absent,
+.offload-plan li.absent {
+  opacity: 0.5;
+}
+
+.offload-button {
+  justify-content: center;
+  margin-top: 0.25rem;
+}
+
+.offload-hint {
+  font-size: 12px;
+  margin: 0;
+  padding: 0;
+}
+
+.offload-plan {
+  gap: 0.35rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-input);
+}
+
+.offload-plan li {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.offload-plan li .muted {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A folder in Offload, marked in the file list. */
+.offload-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: var(--olive-soft);
+  color: var(--olive);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.offload-badge .icon {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+:root[data-theme="dark"] .offload-badge {
+  color: #c3cc98;
+}
+
+.row-item.selected .offload-badge {
+  background: rgb(255 255 255 / 0.2);
+  color: #fff;
+}
+
+/* ---- Modal (same as Lockshot and Shipyard) ---- */
+
+.modal-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--backdrop);
+  backdrop-filter: blur(6px);
+}
+
+.modal {
+  width: min(28rem, calc(100vw - 2rem));
+  border: 1px solid var(--border);
+  background: var(--bg-raised);
+  border-radius: 12px;
+  padding: 1rem 1.1rem 1.05rem;
+  box-shadow: 0 22px 56px var(--shadow-strong);
+}
+
+.modal-title {
+  font-weight: 650;
+  margin-bottom: 0.85rem;
+}
+
+.modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.modal-body p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.modal-body .notice {
+  margin: 0;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  margin-top: 1rem;
 }

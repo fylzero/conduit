@@ -17,6 +17,16 @@ pub const THEMES: [&str; 3] = ["system", "light", "dark"];
 pub const SIDEBAR_WIDTH: std::ops::RangeInclusive<u32> = 160..=360;
 pub const DEFAULT_SIDEBAR_WIDTH: u32 = 208;
 
+/// A folder on the phone whose files Offload moves to the Mac.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OffloadFolder {
+    /// The storage's name as the phone reports it, like "Internal storage".
+    pub storage: String,
+    /// Path from that storage's top, like "DCIM/Camera".
+    pub path: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct Settings {
@@ -28,6 +38,8 @@ pub struct Settings {
     pub show_hidden_files: bool,
     /// Width of the file browser's sidebar in pixels.
     pub sidebar_width: u32,
+    /// Folders Offload empties into the download folder.
+    pub offload_folders: Vec<OffloadFolder>,
 }
 
 impl Default for Settings {
@@ -37,6 +49,7 @@ impl Default for Settings {
             download_dir: String::new(),
             show_hidden_files: false,
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
+            offload_folders: Vec::new(),
         }
     }
 }
@@ -117,6 +130,26 @@ pub fn from_json(raw: &str) -> Result<Settings, String> {
 fn validate(settings: &Settings) -> Result<(), String> {
     if !THEMES.contains(&settings.theme.as_str()) {
         return Err(format!("\"theme\" must be one of {}.", THEMES.join(", ")));
+    }
+    for (i, folder) in settings.offload_folders.iter().enumerate() {
+        let parts: Vec<&str> = folder.path.split('/').collect();
+        if folder.storage.trim().is_empty() {
+            return Err(format!(
+                "\"offloadFolders\"[{i}] needs a \"storage\", like \"Internal storage\"."
+            ));
+        }
+        if folder.path.is_empty()
+            || parts
+                .iter()
+                .any(|p| p.is_empty() || *p == "." || *p == "..")
+        {
+            return Err(format!(
+                "\"offloadFolders\"[{i}].path must be a folder path like \"DCIM/Camera\", without leading or trailing slashes."
+            ));
+        }
+        if settings.offload_folders[..i].contains(folder) {
+            return Err(format!("\"offloadFolders\" lists {} twice.", folder.path));
+        }
     }
     if !SIDEBAR_WIDTH.contains(&settings.sidebar_width) {
         return Err(format!(
@@ -248,6 +281,7 @@ mod tests {
         assert!(!s.show_hidden_files);
         assert_eq!(s.download_dir, "");
         assert_eq!(s.sidebar_width, DEFAULT_SIDEBAR_WIDTH);
+        assert!(s.offload_folders.is_empty());
     }
 
     #[test]
@@ -255,6 +289,24 @@ mod tests {
         let err = from_json("{\n  \"theme\": \"dark\",\n}").unwrap_err();
         assert!(err.starts_with("Line 3, column 1: "), "{err}");
         assert!(!err.contains(" at line "), "{err}");
+    }
+
+    #[test]
+    fn checks_offload_folders() {
+        let ok = from_json(
+            r#"{ "offloadFolders": [{ "storage": "Internal storage", "path": "DCIM/Camera" }] }"#,
+        )
+        .unwrap();
+        assert_eq!(ok.offload_folders[0].path, "DCIM/Camera");
+        for bad in [
+            r#"{ "offloadFolders": [{ "storage": "Internal storage", "path": "/DCIM" }] }"#,
+            r#"{ "offloadFolders": [{ "storage": "Internal storage", "path": "DCIM/../x" }] }"#,
+            r#"{ "offloadFolders": [{ "storage": "", "path": "DCIM" }] }"#,
+            r#"{ "offloadFolders": [{ "storage": "a", "path": "DCIM" }, { "storage": "a", "path": "DCIM" }] }"#,
+            r#"{ "offloadFolders": [{ "storage": "a", "path": "DCIM", "extra": 1 }] }"#,
+        ] {
+            assert!(from_json(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -9,10 +9,12 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import Icon from "../components/Icon.vue";
+import Modal from "../components/Modal.vue";
+import TransferPanel, { type TransferView } from "../components/TransferPanel.vue";
 import * as api from "../api";
-import type { DeviceSummary, Entry, Progress, StorageSummary } from "../api";
+import type { DeviceSummary, Entry, OffloadPlan, StorageSummary } from "../api";
 import { formatDate, formatSize } from "../format";
-import { saveSettingsSoon, settings, showToast } from "../store";
+import { isOffloadFolder, saveSettingsSoon, settings, showToast, toggleOffloadFolder } from "../store";
 
 const props = defineProps<{ active: boolean }>();
 
@@ -38,8 +40,10 @@ const loading = ref(false);
 const listError = ref("");
 const selected = ref(new Set<number>());
 const anchor = ref<number | null>(null);
-const progress = ref<Progress | null>(null);
-const downloading = ref(false);
+/** The download or offload in progress, shown in the transfer panel. */
+const transfer = ref<TransferView | null>(null);
+/** Files are moving; the phone is busy, so browsing waits. */
+const downloading = computed(() => transfer.value !== null);
 
 /** Selected files and folders, in list order. */
 const selectedEntries = computed(() => entries.value.filter((e) => selected.value.has(e.handle)));
@@ -161,10 +165,11 @@ function activate(e: Entry) {
 /** Download files and folders; folders come with everything in them. */
 async function startDownload(items: Entry[]) {
   if (!items.length || downloading.value || !storage.value) return;
-  downloading.value = true;
   const files = items.filter((e) => !e.isFolder);
-  progress.value = {
-    phase: items.some((e) => e.isFolder) ? "scanning" : "downloading",
+  transfer.value = {
+    kind: "download",
+    title: items.length === 1 ? `Downloading ${items[0].name}` : `Downloading ${items.length} items`,
+    phase: items.some((e) => e.isFolder) ? "scanning" : "moving",
     name: items[0].name,
     index: 0,
     count: files.length,
@@ -179,8 +184,7 @@ async function startDownload(items: Entry[]) {
     /* Cancelling is the user's choice, not a failure. */
     showToast(message, message.startsWith("Download cancelled") ? "info" : "error");
   } finally {
-    downloading.value = false;
-    progress.value = null;
+    transfer.value = null;
   }
 }
 
@@ -196,10 +200,119 @@ function toastSaved(paths: string[]) {
   });
 }
 
-const overall = computed(() => {
-  const p = progress.value;
-  return p && p.totalBytes ? (p.doneBytes / p.totalBytes) * 100 : 0;
-});
+/* ---- Offload ---- */
+
+/** The current folder's path from the storage's top, like "DCIM/Camera". */
+const currentPath = computed(() =>
+  path.value
+    .slice(1)
+    .map((c) => c.name)
+    .join("/"),
+);
+
+function phonePath(e: Entry) {
+  return currentPath.value ? `${currentPath.value}/${e.name}` : e.name;
+}
+
+function isOffload(e: Entry) {
+  return e.isFolder && !!storage.value && isOffloadFolder(storage.value.label, phonePath(e));
+}
+
+function toggleOffload(e: Entry) {
+  if (storage.value && e.isFolder) toggleOffloadFolder(storage.value.label, phonePath(e));
+}
+
+const offloadFolders = computed(() => settings.value?.offloadFolders ?? []);
+/** Whether this phone has a storage by that name, so the folder can be offloaded now. */
+function onThisPhone(storageName: string) {
+  return device.value?.storages.some((s) => s.label === storageName) ?? false;
+}
+
+/** The plan waiting for a yes in the Offload dialog. */
+const offloadPlan = ref<OffloadPlan | null>(null);
+
+/** Read the offload folders and check space, then ask before moving anything. */
+async function startOffload() {
+  if (downloading.value || !offloadFolders.value.length) return;
+  const n = offloadFolders.value.length;
+  transfer.value = {
+    kind: "offload",
+    title: `Getting ready to offload ${n} folder${n === 1 ? "" : "s"}`,
+    phase: "scanning",
+    name: offloadFolders.value[0].path,
+    index: 0,
+    count: 0,
+    doneBytes: 0,
+    totalBytes: 0,
+  };
+  try {
+    offloadPlan.value = await api.planOffload();
+  } catch (e) {
+    const message = String(e);
+    showToast(message, message.includes("cancelled") ? "info" : "error");
+  } finally {
+    transfer.value = null;
+  }
+}
+
+function cancelOffloadPlan() {
+  offloadPlan.value = null;
+  void api.discardOffload();
+}
+
+async function confirmOffload() {
+  const plan = offloadPlan.value;
+  if (!plan) return;
+  offloadPlan.value = null;
+  transfer.value = {
+    kind: "offload",
+    title: `Offloading ${plan.files} file${plan.files === 1 ? "" : "s"}`,
+    phase: "moving",
+    name: "",
+    index: 0,
+    count: plan.files,
+    doneBytes: 0,
+    totalBytes: plan.bytesToCopy,
+    deleted: 0,
+  };
+  try {
+    toastOffloaded(await api.runOffload());
+  } catch (e) {
+    showToast(String(e), "error");
+  } finally {
+    transfer.value = null;
+  }
+  await load();
+  await refreshUsage();
+}
+
+function toastOffloaded(result: api.OffloadResult) {
+  const folder = result.dest.split("/").pop() || "your download folder";
+  const reveal = {
+    label: "Show in Finder",
+    run: () => void revealItemInDir(result.dest).catch((e) => showToast(String(e), "error")),
+  };
+  const moved = `${result.moved} file${result.moved === 1 ? "" : "s"} (${formatSize(result.bytes, 1)})`;
+  if (result.cancelled) {
+    showToast(`Offload stopped. Moved ${moved} to ${folder} first.`, "info", reveal);
+  } else if (result.notDeleted) {
+    showToast(
+      `Moved ${moved} to ${folder}. ${result.notDeleted} more copied, but the phone wouldn't delete them.`,
+      "error",
+      reveal,
+    );
+  } else if (!result.moved) {
+    showToast("Nothing to offload. The offload folders are empty.");
+  } else {
+    showToast(`Moved ${moved} to ${folder}.`, "info", reveal);
+  }
+}
+
+function onOffloadProgress(p: api.OffloadProgress) {
+  const t = transfer.value;
+  if (t?.kind !== "offload") return;
+  transfer.value = { ...t, ...p };
+}
 
 /* ---- Delete ---- */
 
@@ -353,7 +466,13 @@ let pollTimer: ReturnType<typeof setInterval> | undefined;
 onMounted(async () => {
   window.addEventListener("keydown", onKey);
   unlisten.push(
-    await api.onProgress((p) => (progress.value = p)),
+    await api.onProgress((p) => {
+      const t = transfer.value;
+      if (t?.kind === "download") {
+        transfer.value = { ...t, ...p, phase: p.phase === "scanning" ? "scanning" : "moving" };
+      }
+    }),
+    await api.onOffloadProgress(onOffloadProgress),
     await api.onPhoneConnected(() => {
       if (status.value !== "ready") void connect();
     }),
@@ -473,6 +592,39 @@ function usedPct(s: StorageSummary) {
         <span class="bar"><span :style="{ width: usedPct(s) + '%' }" /></span>
       </button>
       <p v-if="!device?.storages.length" class="hint">Waiting for access to files…</p>
+
+      <section v-if="device?.storages.length" class="offload">
+        <div class="offload-head">
+          <span>Offload</span>
+          <span v-if="offloadFolders.length" class="muted">{{ offloadFolders.length }}</span>
+        </div>
+        <template v-if="offloadFolders.length">
+          <ul class="offload-list">
+            <li
+              v-for="f in offloadFolders"
+              :key="`${f.storage}/${f.path}`"
+              :class="{ absent: !onThisPhone(f.storage) }"
+              :title="onThisPhone(f.storage) ? `${f.storage}: ${f.path}` : `${f.storage} isn't on this phone`"
+            >
+              <Icon name="folder" />
+              <span class="ellipsis">{{ f.path }}</span>
+            </li>
+          </ul>
+          <button
+            class="primary offload-button"
+            :disabled="downloading"
+            title="Move every file in these folders to your download folder, then remove them from the phone"
+            @click="startOffload"
+          >
+            <Icon name="offload" />
+            Offload
+          </button>
+        </template>
+        <p v-else class="hint offload-hint">
+          Right-click a folder and choose <b>Add to Offload</b>. Then one click moves its files to your Mac and
+          clears them off the phone.
+        </p>
+      </section>
     </aside>
 
     <!--
@@ -524,7 +676,7 @@ function usedPct(s: StorageSummary) {
         </button>
       </header>
 
-      <div class="list" :class="{ dim: loading }" @scroll="closeMenu" @contextmenu.prevent="openMenu(null, $event)">
+      <div class="list" :class="{ dim: loading || downloading }" @scroll="closeMenu" @contextmenu.prevent="openMenu(null, $event)">
         <div class="row-item head">
           <span>Name</span><span>Date Modified</span><span class="num">Size</span>
         </div>
@@ -542,6 +694,10 @@ function usedPct(s: StorageSummary) {
           <span class="name">
             <Icon :name="e.isFolder ? 'folder' : 'file'" class="kind" :class="{ folder: e.isFolder }" />
             <span class="ellipsis">{{ e.name }}</span>
+            <span v-if="isOffload(e)" class="offload-badge" title="In Offload">
+              <Icon name="offload" />
+              Offload
+            </span>
           </span>
           <span class="muted">{{ formatDate(e.modified) }}</span>
           <span class="num muted">{{ e.isFolder ? "—" : formatSize(e.size) }}</span>
@@ -549,20 +705,10 @@ function usedPct(s: StorageSummary) {
         <div v-if="loading && !entries.length" class="hint pad">Loading…</div>
       </div>
 
+      <TransferPanel v-if="transfer" :transfer="transfer" @cancel="api.cancelDownload()" />
+
       <footer class="status">
-        <template v-if="progress">
-          <span class="ellipsis">
-            <template v-if="progress.phase === 'scanning'">
-              Looking in {{ progress.name }}… {{ progress.count }} file{{ progress.count === 1 ? "" : "s" }} found
-            </template>
-            <template v-else>
-              {{ progress.count > 1 ? `${progress.index + 1} of ${progress.count}: ` : "" }}{{ progress.name }}
-              — {{ formatSize(progress.doneBytes) }} of {{ formatSize(progress.totalBytes) }}
-            </template>
-          </span>
-          <span class="progress"><span :style="{ width: overall + '%' }" /></span>
-          <button class="link" @click="api.cancelDownload()">Cancel</button>
-        </template>
+        <span v-if="transfer" class="muted">Browsing is paused while files move.</span>
         <span v-else class="muted">
           {{ fileCount }} item{{ fileCount === 1 ? "" : "s" }}<template v-if="selected.size">, {{ selected.size }} selected</template><template v-if="hiddenCount">, {{ hiddenCount }} hidden</template>
         </span>
@@ -591,6 +737,16 @@ function usedPct(s: StorageSummary) {
             <Icon name="copy" />
             <span>{{ menuItems.length === 1 ? `Copy ${menuNoun} Name` : "Copy Names" }}</span>
           </button>
+          <button
+            v-if="menuItems.length === 1 && menuItems[0].isFolder"
+            class="menu-item"
+            type="button"
+            role="menuitem"
+            @click="fromMenu((items) => toggleOffload(items[0]))"
+          >
+            <Icon name="offload" />
+            <span>{{ isOffload(menuItems[0]) ? "Remove from Offload" : "Add to Offload" }}</span>
+          </button>
           <div class="menu-sep" role="separator" />
         </template>
         <button class="menu-item" type="button" role="menuitem" :disabled="loading" @click="fromMenu(() => load())">
@@ -613,6 +769,53 @@ function usedPct(s: StorageSummary) {
           </button>
         </template>
       </div>
+
+      <Modal
+        v-if="offloadPlan"
+        :title="offloadPlan.files ? `Offload ${offloadPlan.files} file${offloadPlan.files === 1 ? '' : 's'}?` : 'Nothing to offload'"
+        @close="cancelOffloadPlan"
+      >
+        <ul class="offload-plan">
+          <li v-for="f in offloadPlan.folders" :key="`${f.storage}/${f.path}`" :class="{ absent: !f.found }">
+            <Icon name="folder" />
+            <span class="ellipsis" :title="`${f.storage}: ${f.path}`">{{ f.path }}</span>
+            <span class="muted">
+              {{ f.found ? `${f.files} file${f.files === 1 ? "" : "s"} · ${formatSize(f.bytes, 1)}` : "Not on this phone" }}
+            </span>
+          </li>
+        </ul>
+        <template v-if="offloadPlan.files">
+          <p>
+            Moves {{ formatSize(offloadPlan.bytes, 1) }} to <b>{{ offloadPlan.dest }}</b>, in the same folders as on
+            the phone. Each file is removed from the phone once its copy is checked. The folders stay.
+          </p>
+          <p v-if="offloadPlan.alreadyOnMac" class="muted">
+            {{ offloadPlan.alreadyOnMac }} of them are already on your Mac, so they're only removed from the phone.
+          </p>
+          <div v-if="!offloadPlan.enoughSpace" class="notice bad">
+            <Icon name="info" />
+            <div>
+              Not enough space on your Mac: this needs {{ formatSize(offloadPlan.bytesToCopy, 1) }} and only
+              {{ formatSize(offloadPlan.freeBytes, 1) }} is free. Make room or choose another download folder in
+              Settings.
+            </div>
+          </div>
+          <p v-else class="muted">
+            {{ formatSize(offloadPlan.freeBytes, 1) }} free on your Mac.
+          </p>
+        </template>
+        <p v-else>These folders are empty, so there's nothing to move.</p>
+        <template #actions>
+          <template v-if="offloadPlan.files">
+            <button class="ghost" type="button" @click="cancelOffloadPlan">Cancel</button>
+            <button class="primary" type="button" :disabled="!offloadPlan.enoughSpace" @click="confirmOffload">
+              <Icon name="offload" />
+              Offload {{ offloadPlan.files }} file{{ offloadPlan.files === 1 ? "" : "s" }}
+            </button>
+          </template>
+          <button v-else class="primary" type="button" @click="cancelOffloadPlan">OK</button>
+        </template>
+      </Modal>
     </main>
   </div>
 </template>

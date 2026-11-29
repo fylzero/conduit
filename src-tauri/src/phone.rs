@@ -22,7 +22,7 @@ pub struct Phone {
     /// USB id of the connected phone, so an unplug can be matched to it.
     /// Kept outside `device` so the watcher can read it during a download.
     connected_id: Arc<Mutex<Option<DeviceId>>>,
-    cancel: Arc<AtomicBool>,
+    pub(crate) cancel: Arc<AtomicBool>,
     /// Bumped on every plug-in, so only the last of a burst is acted on.
     plug_generation: Arc<AtomicU64>,
 }
@@ -158,7 +158,7 @@ enum Job {
 }
 
 /// Run `f` with the open device on a blocking thread.
-async fn with_device<T: Send + 'static>(
+pub(crate) async fn with_device<T: Send + 'static>(
     phone: &Phone,
     f: impl FnOnce(&mut MtpDevice) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
@@ -221,6 +221,15 @@ pub async fn connect(phone: State<'_, Phone>) -> Result<DeviceSummary, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// The name shown for a storage, and the one offload folders refer to.
+pub(crate) fn storage_label(info: &mtp_core::StorageInfo) -> String {
+    if info.volume_label.is_empty() {
+        info.description.clone()
+    } else {
+        info.volume_label.clone()
+    }
+}
+
 fn storage_summaries(dev: &mut MtpDevice) -> Result<Vec<StorageSummary>, String> {
     Ok(dev
         .storages()
@@ -228,11 +237,7 @@ fn storage_summaries(dev: &mut MtpDevice) -> Result<Vec<StorageSummary>, String>
         .into_iter()
         .map(|s| StorageSummary {
             id: s.id,
-            label: if s.info.volume_label.is_empty() {
-                s.info.description.clone()
-            } else {
-                s.info.volume_label.clone()
-            },
+            label: storage_label(&s.info),
             free_bytes: s.info.free_space_bytes,
             capacity_bytes: s.info.max_capacity,
             read_only: s.info.is_read_only(),
@@ -530,7 +535,7 @@ pub fn cancel_download(phone: State<'_, Phone>) {
 
 /// A device file name made safe as one path component: no separators, and
 /// never "." or "..", so a hostile name can't escape the download folder.
-fn safe_name(name: &str) -> String {
+pub(crate) fn safe_name(name: &str) -> String {
     let name = name.replace(['/', ':', '\\'], "_");
     match name.as_str() {
         "" | "." | ".." => "_".to_string(),
@@ -540,7 +545,7 @@ fn safe_name(name: &str) -> String {
 
 /// `dir/name`, or `dir/name (1).ext` and so on if that already exists.
 /// Folders get the counter at the end, since their dots aren't extensions.
-fn unique_path(dir: &Path, name: &str, is_folder: bool) -> PathBuf {
+pub(crate) fn unique_path(dir: &Path, name: &str, is_folder: bool) -> PathBuf {
     let name = safe_name(name);
     let candidate = dir.join(&name);
     if !candidate.exists() {

@@ -54,3 +54,23 @@ export function dismissToast() {
   clearTimeout(toastTimer);
   toast.value = null;
 }
+
+/* ---- Offload folders ---- */
+
+export function isOffloadFolder(storage: string, path: string) {
+  return settings.value?.offloadFolders.some((f) => f.storage === storage && f.path === path) ?? false;
+}
+
+/** Add a folder to Offload, or take it out if it's already there. */
+export function toggleOffloadFolder(storage: string, path: string) {
+  if (!settings.value) return;
+  const folders = settings.value.offloadFolders;
+  if (isOffloadFolder(storage, path)) {
+    settings.value.offloadFolders = folders.filter((f) => !(f.storage === storage && f.path === path));
+    showToast(`Removed ${path} from Offload.`);
+  } else {
+    settings.value.offloadFolders = [...folders, { storage, path }];
+    showToast(`Added ${path} to Offload. Its files move to your Mac when you click Offload.`);
+  }
+  saveSettingsSoon();
+}

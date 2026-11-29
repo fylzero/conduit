@@ -1,4 +1,5 @@
 mod menu;
+mod offload;
 mod phone;
 mod settings;
 
@@ -15,6 +16,7 @@ pub fn run() {
         .on_menu_event(|app, event| menu::handle_event(app, event.id().as_ref()))
         .manage(phone::Phone::default())
         .manage(settings::SettingsState::default())
+        .manage(offload::OffloadState::default())
         .setup(|app| {
             let loaded = settings::load(app.handle());
             *app.state::<settings::SettingsState>().0.lock().unwrap() = loaded;
@@ -29,6 +31,9 @@ pub fn run() {
             phone::list_folder,
             phone::download,
             phone::delete_objects,
+            offload::plan_offload,
+            offload::run_offload,
+            offload::discard_offload,
             phone::cancel_download,
             settings::bootstrap,
             settings::update_settings,
