@@ -24,6 +24,12 @@ pub enum Error {
     #[error("device returned {} (0x{code:04X}) for operation 0x{op:04X}", response::name(*.code))]
     Response { op: u16, code: u16 },
 
+    #[error("could not write file: {0}")]
+    Io(std::io::Error),
+
+    #[error("cancelled")]
+    Cancelled,
+
     #[error("malformed data from device: {0}")]
     Protocol(String),
 }

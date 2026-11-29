@@ -1,5 +1,6 @@
 //! Finding MTP devices on USB and talking to them.
 
+use std::io::Write;
 use std::num::NonZeroU8;
 use std::time::Duration;
 
@@ -7,14 +8,18 @@ use nusb::descriptors::{language_id::US_ENGLISH, TransferType};
 use nusb::transfer::{Buffer, Bulk, Direction, In, Out, TransferError};
 use nusb::{Endpoint, ErrorKind, Interface, MaybeFuture};
 
-use crate::codes::{container_type, op, response};
+use crate::codes::{container_type, op, prop, response};
 use crate::container::{self, Container, HEADER_LEN};
 use crate::error::{Error, Result};
-use crate::types::{DeviceInfo, Storage, StorageInfo};
+use crate::types::{DeviceInfo, Object, ObjectInfo, Storage, StorageInfo};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 /// Bytes requested per IN transfer, before rounding to the packet size.
 const READ_CHUNK: usize = 256 * 1024;
+/// Bytes per GetPartialObject64 request; also the cancel granularity.
+const PARTIAL_CHUNK: u32 = 4 * 1024 * 1024;
+/// GetObjectHandles parent meaning "root of the storage".
+const ROOT_PARENT: u32 = 0xFFFF_FFFF;
 const STILL_IMAGE_CLASS: u8 = 0x06;
 const VENDOR_CLASS: u8 = 0xFF;
 
@@ -79,6 +84,7 @@ impl MtpDeviceInfo {
             _interface: interface,
             next_transaction: 0,
             session_open: false,
+            operations: None,
         })
     }
 }
@@ -161,6 +167,8 @@ pub struct MtpDevice {
     _interface: Interface,
     next_transaction: u32,
     session_open: bool,
+    /// Cached from GetDeviceInfo the first time it is needed.
+    operations: Option<Vec<u16>>,
 }
 
 /// Result of one MTP transaction.
@@ -174,7 +182,9 @@ impl MtpDevice {
     /// GetDeviceInfo works with or without a session.
     pub fn device_info(&mut self) -> Result<DeviceInfo> {
         let data = self.request_data(op::GET_DEVICE_INFO, &[])?;
-        DeviceInfo::parse(&data)
+        let info = DeviceInfo::parse(&data)?;
+        self.operations = Some(info.operations_supported.clone());
+        Ok(info)
     }
 
     /// Open session 1. A stale session left by a previous run is accepted.
@@ -227,6 +237,111 @@ impl MtpDevice {
             .collect()
     }
 
+    /// Object handles directly inside `parent` (`None` = storage root).
+    pub fn object_handles(&mut self, storage_id: u32, parent: Option<u32>) -> Result<Vec<u32>> {
+        let parent = parent.unwrap_or(ROOT_PARENT);
+        let data = self.request_data(op::GET_OBJECT_HANDLES, &[storage_id, 0, parent])?;
+        container::Reader::new(&data).u32_array()
+    }
+
+    pub fn object_info(&mut self, handle: u32) -> Result<ObjectInfo> {
+        let data = self.request_data(op::GET_OBJECT_INFO, &[handle])?;
+        ObjectInfo::parse(&data)
+    }
+
+    /// Full 64-bit size. ObjectInfo caps sizes at 4 GiB (0xFFFFFFFF).
+    pub fn object_size(&mut self, handle: u32) -> Result<u64> {
+        let data = self.request_data(
+            op::GET_OBJECT_PROP_VALUE,
+            &[handle, prop::OBJECT_SIZE as u32],
+        )?;
+        container::Reader::new(&data).u64()
+    }
+
+    /// List a folder (`None` = storage root) with each entry's info.
+    ///
+    /// This costs one round trip per entry, which is fine for typical
+    /// folders. GetObjectPropList can fetch a whole folder at once later.
+    pub fn list(&mut self, storage_id: u32, parent: Option<u32>) -> Result<Vec<Object>> {
+        let handles = self.object_handles(storage_id, parent)?;
+        let mut out = Vec::with_capacity(handles.len());
+        for handle in handles {
+            let mut info = self.object_info(handle)?;
+            if info.compressed_size == u32::MAX && !info.is_folder() {
+                info.size = self.object_size(handle).unwrap_or(info.size);
+            }
+            out.push(Object { handle, info });
+        }
+        Ok(out)
+    }
+
+    /// Download an object into `out`.
+    ///
+    /// `progress` gets the bytes written so far and returns `false` to
+    /// cancel, which stops at the next chunk boundary and returns
+    /// [`Error::Cancelled`]. Uses Android's 64-bit partial reads when the
+    /// device has them, so cancelling is quick; otherwise one GetObject.
+    pub fn download(
+        &mut self,
+        handle: u32,
+        size: u64,
+        out: &mut dyn Write,
+        progress: &mut dyn FnMut(u64) -> bool,
+    ) -> Result<u64> {
+        if self.supports(op::GET_PARTIAL_OBJECT_64) {
+            let mut offset = 0u64;
+            while offset < size {
+                let want = (size - offset).min(PARTIAL_CHUNK as u64) as u32;
+                let mut got = 0u64;
+                let response = self.transaction_streaming(
+                    op::GET_PARTIAL_OBJECT_64,
+                    &[handle, offset as u32, (offset >> 32) as u32, want],
+                    &mut |chunk| {
+                        got += chunk.len() as u64;
+                        out.write_all(chunk).map_err(Error::Io)
+                    },
+                )?;
+                check_code(op::GET_PARTIAL_OBJECT_64, response.code)?;
+                if got == 0 {
+                    return Err(Error::Protocol(format!(
+                        "device sent no data at offset {offset} of {size}"
+                    )));
+                }
+                offset += got;
+                if !progress(offset) {
+                    return Err(Error::Cancelled);
+                }
+            }
+            Ok(offset)
+        } else {
+            let mut written = 0u64;
+            let mut cancelled = false;
+            let response = self.transaction_streaming(op::GET_OBJECT, &[handle], &mut |chunk| {
+                if cancelled {
+                    return Ok(());
+                }
+                out.write_all(chunk).map_err(Error::Io)?;
+                written += chunk.len() as u64;
+                cancelled = !progress(written);
+                Ok(())
+            })?;
+            check_code(op::GET_OBJECT, response.code)?;
+            if cancelled {
+                return Err(Error::Cancelled);
+            }
+            Ok(written)
+        }
+    }
+
+    fn supports(&mut self, op: u16) -> bool {
+        if self.operations.is_none() {
+            self.operations = self.device_info().ok().map(|i| i.operations_supported);
+        }
+        self.operations
+            .as_ref()
+            .is_some_and(|ops| ops.contains(&op))
+    }
+
     /// Run an operation that is expected to return data, and require OK.
     fn request_data(&mut self, op: u16, params: &[u32]) -> Result<Vec<u8>> {
         let reply = self.transaction(op, params)?;
@@ -236,8 +351,29 @@ impl MtpDevice {
             .ok_or_else(|| Error::Protocol(format!("operation 0x{op:04X} returned no data")))
     }
 
-    /// Send a command and read the optional data phase and the response.
+    /// Send a command and collect the optional data phase in memory.
+    /// For datasets; use [`Self::transaction_streaming`] for file contents.
     pub fn transaction(&mut self, op: u16, params: &[u32]) -> Result<Reply> {
+        let mut data: Option<Vec<u8>> = None;
+        let response = self.transaction_streaming(op, params, &mut |chunk| {
+            data.get_or_insert_with(Vec::new).extend_from_slice(chunk);
+            Ok(())
+        })?;
+        Ok(Reply { data, response })
+    }
+
+    /// Send a command, pass the data phase (if any) to `sink` as it
+    /// arrives, and return the response container.
+    ///
+    /// `sink` is called at least once when there is a data phase, possibly
+    /// with an empty slice. If it fails, the rest of the data is drained so
+    /// the session stays usable, and its error is returned.
+    pub fn transaction_streaming(
+        &mut self,
+        op: u16,
+        params: &[u32],
+        sink: &mut dyn FnMut(&[u8]) -> Result<()>,
+    ) -> Result<Container> {
         let tid = self.next_transaction;
         self.next_transaction = self.next_transaction.wrapping_add(1);
 
@@ -247,18 +383,32 @@ impl MtpDevice {
             .into_result()
             .map_err(transfer_error)?;
 
-        let mut data = None;
+        let mut sink_error = None;
         loop {
-            let c = Container::parse(&self.read_container()?)?;
-            if c.transaction_id != tid {
+            let first = self.read_nonempty()?;
+            let header = container::Header::parse(&first)?;
+            if header.transaction_id != tid {
                 return Err(Error::Protocol(format!(
                     "expected transaction {tid}, device answered {}",
-                    c.transaction_id
+                    header.transaction_id
                 )));
             }
-            match c.kind {
-                container_type::DATA => data = Some(c.payload),
-                container_type::RESPONSE => return Ok(Reply { data, response: c }),
+            match header.kind {
+                container_type::DATA => {
+                    self.read_data_phase(first, header.length, &mut |chunk| {
+                        if sink_error.is_none() {
+                            if let Err(e) = sink(chunk) {
+                                sink_error = Some(e);
+                            }
+                        }
+                    })?;
+                }
+                container_type::RESPONSE => {
+                    if let Some(e) = sink_error {
+                        return Err(e);
+                    }
+                    return Container::parse(&first);
+                }
                 other => {
                     return Err(Error::Protocol(format!(
                         "unexpected container type {other} on bulk-in"
@@ -268,43 +418,79 @@ impl MtpDevice {
         }
     }
 
-    /// Read one whole container from bulk-in, across as many USB transfers
-    /// as it takes. A container whose length is a multiple of the packet
-    /// size is followed by a zero-length packet, which shows up as an empty
-    /// transfer before the next container and is skipped.
-    fn read_container(&mut self) -> Result<Vec<u8>> {
-        let mps = self.ep_in.max_packet_size().max(1);
-        let chunk = (READ_CHUNK / mps).max(1) * mps;
-        let mut buf: Vec<u8> = Vec::new();
-        loop {
-            let got = self
-                .ep_in
-                .transfer_blocking(Buffer::new(chunk), TIMEOUT)
-                .into_result()
-                .map_err(transfer_error)?
-                .into_vec();
-            if got.is_empty() && buf.is_empty() {
-                continue;
-            }
-            let short = got.len() < chunk;
-            buf.extend_from_slice(&got);
+    /// Stream a data container's payload, starting from its first transfer.
+    ///
+    /// A declared length of 0xFFFFFFFF means "over 4 GiB": the container
+    /// then ends at the first short (or zero-length) transfer.
+    fn read_data_phase(
+        &mut self,
+        first: Vec<u8>,
+        declared: u32,
+        sink: &mut dyn FnMut(&[u8]),
+    ) -> Result<()> {
+        let chunk = self.chunk_len();
+        let unbounded = declared == u32::MAX;
+        let declared = declared as usize;
 
-            if buf.len() >= HEADER_LEN {
-                let want = u32::from_le_bytes(buf[0..4].try_into().unwrap()) as usize;
-                // TODO: 0xFFFFFFFF means "larger than 4 GiB"; read until a
-                // short packet instead. Needed for big video files.
-                if buf.len() >= want {
-                    buf.truncate(want);
-                    return Ok(buf);
-                }
+        let end = if unbounded {
+            first.len()
+        } else {
+            first.len().min(declared)
+        };
+        sink(&first[HEADER_LEN..end]);
+        let mut received = first.len();
+        let mut short = first.len() < chunk;
+
+        loop {
+            if !unbounded && received >= declared {
+                return Ok(());
             }
             if short {
+                if unbounded {
+                    return Ok(());
+                }
                 return Err(Error::Protocol(format!(
-                    "container ended after {} bytes, before its declared length",
-                    buf.len()
+                    "data ended after {received} of {declared} bytes"
                 )));
             }
+            let got = self.read_transfer()?;
+            short = got.len() < chunk;
+            let take = if unbounded {
+                got.len()
+            } else {
+                got.len().min(declared - received)
+            };
+            sink(&got[..take]);
+            received += got.len();
         }
+    }
+
+    /// One IN transfer, skipping zero-length packets left over from the
+    /// end of a previous container.
+    fn read_nonempty(&mut self) -> Result<Vec<u8>> {
+        loop {
+            let got = self.read_transfer()?;
+            if !got.is_empty() {
+                return Ok(got);
+            }
+        }
+    }
+
+    fn read_transfer(&mut self) -> Result<Vec<u8>> {
+        let chunk = self.chunk_len();
+        Ok(self
+            .ep_in
+            .transfer_blocking(Buffer::new(chunk), TIMEOUT)
+            .into_result()
+            .map_err(transfer_error)?
+            .into_vec())
+    }
+
+    /// IN transfer size: a multiple of the packet size, so a full transfer
+    /// never ends a container by accident.
+    fn chunk_len(&self) -> usize {
+        let mps = self.ep_in.max_packet_size().max(1);
+        (READ_CHUNK / mps).max(1) * mps
     }
 }
 
@@ -315,7 +501,11 @@ impl Drop for MtpDevice {
 }
 
 fn check(op: u16, reply: &Reply) -> Result<()> {
-    match reply.response.code {
+    check_code(op, reply.response.code)
+}
+
+fn check_code(op: u16, code: u16) -> Result<()> {
+    match code {
         response::OK => Ok(()),
         code => Err(Error::Response { op, code }),
     }

@@ -1,6 +1,6 @@
 //! MTP (Media Transfer Protocol) over USB.
 //!
-//! Device discovery, the PTP/MTP session and (soon) object operations.
+//! Device discovery, the PTP/MTP session, folder listing and downloads.
 //! No UI dependencies, so it can be reused outside the Tauri app.
 //!
 //! ```no_run
@@ -21,7 +21,7 @@ pub mod types;
 
 pub use device::{list_devices, MtpDevice, MtpDeviceInfo, Reply};
 pub use error::{Error, Result};
-pub use types::{DeviceInfo, Storage, StorageInfo};
+pub use types::{DeviceInfo, Object, ObjectInfo, Storage, StorageInfo};
 
 /// Crate version, exposed so the app can show it.
 pub fn version() -> &'static str {

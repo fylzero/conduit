@@ -23,8 +23,20 @@ pub mod op {
     pub const SEND_OBJECT_INFO: u16 = 0x100C;
     pub const SEND_OBJECT: u16 = 0x100D;
     pub const GET_PARTIAL_OBJECT: u16 = 0x101B;
+    pub const GET_OBJECT_PROP_VALUE: u16 = 0x9803;
     /// Android extension: 64-bit offset partial read.
     pub const GET_PARTIAL_OBJECT_64: u16 = 0x95C1;
+}
+
+/// MTP object property codes.
+pub mod prop {
+    pub const OBJECT_SIZE: u16 = 0xDC04;
+}
+
+/// Object format codes.
+pub mod format {
+    /// A folder.
+    pub const ASSOCIATION: u16 = 0x3001;
 }
 
 /// Response codes returned in response containers.

@@ -1,16 +1,35 @@
 :root {
   --bg: #ffffff;
+  --sidebar: #f2f2f4;
   --fg: #1d1d1f;
   --muted: #6e6e73;
+  --line: #e5e5ea;
+  --row-alt: #f7f7f9;
+  --accent: #0a84ff;
+  --accent-fg: #ffffff;
+  --selected: #0a84ff;
+  --track: #dcdce1;
+  --folder: #5ac8fa;
+  --file: #b0b0b8;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  font-size: 13px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #1e1e1e;
+    --sidebar: #262628;
     --fg: #f5f5f7;
     --muted: #98989d;
+    --line: #38383a;
+    --row-alt: #232325;
+    --track: #3a3a3c;
+    --file: #6e6e73;
   }
+}
+
+* {
+  box-sizing: border-box;
 }
 
 html,
@@ -20,26 +39,311 @@ body,
   margin: 0;
   background: var(--bg);
   color: var(--fg);
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
 }
 
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: default;
+}
+
+button:disabled {
+  opacity: 0.4;
+}
+
+button.primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-radius: 6px;
+  padding: 4px 12px;
+  font-weight: 500;
+}
+
+button.link {
+  color: var(--accent);
+}
+
+button.icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--muted);
+}
+
+button.icon:not(:disabled):hover {
+  background: var(--line);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.hint {
+  color: var(--muted);
+  margin: 8px 0;
+}
+
+.pad {
+  padding: 12px 16px;
+}
+
+/* Not-connected screen */
 .empty {
   height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  user-select: none;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
 }
 
 .empty h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
 }
 
-.empty p,
-.empty small {
-  margin: 0;
+.empty .message {
+  max-width: 480px;
   color: var(--muted);
+  margin: 0;
+}
+
+.empty .tips {
+  text-align: left;
+  color: var(--muted);
+  margin: 8px 0 12px;
+  padding-left: 18px;
+  line-height: 1.6;
+}
+
+.spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--track);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Main layout */
+.layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+}
+
+.sidebar {
+  background: var(--sidebar);
+  border-right: 1px solid var(--line);
+  padding: 16px 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.device {
+  font-weight: 600;
+  padding: 0 8px 8px;
+}
+
+.storage {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  padding: 8px;
+  border-radius: 8px;
+}
+
+.storage.active {
+  background: var(--line);
+}
+
+.storage .free {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.bar,
+.progress {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--track);
+  overflow: hidden;
+}
+
+.bar > span,
+.progress > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.15s linear;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.sidebar .link {
+  text-align: left;
+  padding: 0 8px;
+}
+
+.browser {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.crumbs {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.crumb {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crumb.current {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.sep {
+  color: var(--muted);
+}
+
+.list {
+  flex: 1;
+  min-height: 0; /* let the list scroll instead of pushing the status bar off */
+  overflow-y: auto;
+  transition: opacity 0.1s;
+}
+
+/* The old folder stays visible while the next one loads; don't let it be clicked. */
+.list.dim {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 170px 90px;
+  gap: 12px;
+  padding: 4px 16px;
+  align-items: center;
+}
+
+.row:nth-child(odd):not(.head) {
+  background: var(--row-alt);
+}
+
+.row.head {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.row.selected,
+.row.selected:nth-child(odd) {
+  background: var(--selected);
+  color: var(--accent-fg);
+}
+
+.row.selected .muted {
+  color: inherit;
+  opacity: 0.85;
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.kind {
+  flex: none;
+  width: 14px;
+  height: 12px;
+  border-radius: 2px;
+}
+
+.kind.folder {
+  background: var(--folder);
+}
+
+.kind.file {
+  width: 11px;
+  height: 14px;
+  background: var(--file);
+}
+
+.num {
+  text-align: right;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 16px;
+  border-top: 1px solid var(--line);
+  min-height: 30px;
+  font-size: 12px;
+}
+
+.status .progress {
+  width: 160px;
+  flex: none;
+}
+
+.ellipsis {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }

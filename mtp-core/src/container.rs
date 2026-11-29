@@ -31,6 +31,39 @@ pub fn encode(kind: u16, code: u16, transaction_id: u32, params: &[u32]) -> Vec<
     out
 }
 
+/// Just the 12-byte header, for containers whose payload is streamed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Header {
+    /// Declared total length; 0xFFFFFFFF means "over 4 GiB, unknown".
+    pub length: u32,
+    pub kind: u16,
+    pub code: u16,
+    pub transaction_id: u32,
+}
+
+impl Header {
+    pub fn parse(bytes: &[u8]) -> Result<Self> {
+        if bytes.len() < HEADER_LEN {
+            return Err(Error::Protocol(format!(
+                "container is {} bytes, shorter than the header",
+                bytes.len()
+            )));
+        }
+        let length = u32::from_le_bytes(bytes[0..4].try_into().unwrap());
+        if (length as usize) < HEADER_LEN {
+            return Err(Error::Protocol(format!(
+                "container declares {length} bytes"
+            )));
+        }
+        Ok(Self {
+            length,
+            kind: u16::from_le_bytes(bytes[4..6].try_into().unwrap()),
+            code: u16::from_le_bytes(bytes[6..8].try_into().unwrap()),
+            transaction_id: u32::from_le_bytes(bytes[8..12].try_into().unwrap()),
+        })
+    }
+}
+
 /// A decoded container.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Container {
