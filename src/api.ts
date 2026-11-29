@@ -7,6 +7,8 @@ export interface StorageSummary {
   freeBytes: number;
   capacityBytes: number;
   readOnly: boolean;
+  /** An SD card or USB drive, not the phone's own storage. */
+  removable: boolean;
 }
 
 export interface DeviceSummary {

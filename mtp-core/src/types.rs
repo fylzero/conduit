@@ -84,6 +84,12 @@ impl StorageInfo {
         })
     }
 
+    /// An SD card or USB drive rather than built-in storage. PTP storage
+    /// types: 1 fixed ROM, 2 removable ROM, 3 fixed RAM, 4 removable RAM.
+    pub fn is_removable(&self) -> bool {
+        matches!(self.storage_type, 2 | 4)
+    }
+
     /// 0 = read-write, 1 = read-only without delete, 2 = read-only with delete.
     pub fn is_read_only(&self) -> bool {
         self.access_capability != 0
@@ -211,6 +217,7 @@ mod tests {
         assert_eq!(s.description, "Internal shared storage");
         assert_eq!(s.max_capacity, 256_000_000_000);
         assert!(!s.is_read_only());
+        assert!(!s.is_removable());
     }
 
     #[test]

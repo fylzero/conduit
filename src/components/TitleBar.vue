@@ -1,21 +1,22 @@
 <script setup lang="ts">
 /**
- * The bar across the top of the window, styled like Lockshot's, Recon's and
- * Shipyard's tab bars. Conduit has no tabs, so it is an empty strip that
- * drags the window, with the version, GitHub and Settings at the right.
- * Clicking the version or the cog again goes back to the file browser.
+ * The tab bar across the top of the window, styled like Lockshot's, Recon's
+ * and Shipyard's. Settings and the Change Log open as closable tabs; with
+ * none open it's an empty strip that drags the window. The version, GitHub
+ * and Settings sit at the right.
  */
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { onBeforeUnmount, onMounted, ref } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { useRouter } from "vue-router";
 import Icon from "./Icon.vue";
 import { isMac } from "../platform";
+import { useTabs } from "../tabs";
 
-const route = useRoute();
 const router = useRouter();
+const { tabs, active, activate, close } = useTabs(router);
 
 const GITHUB_URL = "https://github.com/fylzero/conduit";
 const appVersion = ref("");
@@ -34,32 +35,13 @@ async function openGitHub() {
   }
 }
 
-/** Remember which settings section was open last. */
-let lastSettings = "/settings/general";
-
-function toggle(target: "settings" | "changelog") {
-  if (route.name === target) {
-    void router.push("/");
-  } else if (target === "settings") {
-    void router.push(lastSettings);
-  } else {
-    void router.push("/changelog");
-  }
-}
-
-/* Settings… (⌘,) in the app menu: always opens, never toggles closed. */
+/* Settings… (⌘,) in the app menu opens the Settings tab. */
 let unlistenSettings: (() => void) | undefined;
-void listen("open-settings", () => {
-  if (route.name !== "settings") void router.push(lastSettings);
-})
+void listen("open-settings", () => activate("settings"))
   .then((fn) => (unlistenSettings = fn))
   .catch(() => {
     /* not running in Tauri */
   });
-
-router.afterEach((to) => {
-  if (to.name === "settings") lastSettings = to.fullPath;
-});
 
 /* On macOS the window buttons sit in the bar's left corner, so the bar leaves
    room for them, except in full screen, where macOS hides them. */
@@ -92,14 +74,30 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="tab-bar" :class="{ 'traffic-lights': isMac && !fullscreen }" data-tauri-drag-region>
-    <div class="tab-list" data-tauri-drag-region />
+    <div class="tab-list" role="tablist" aria-label="Open tabs" data-tauri-drag-region>
+      <div
+        v-for="tab in tabs"
+        :key="tab.id"
+        class="tab"
+        :class="{ active: active === tab.id }"
+        role="tab"
+        :aria-selected="active === tab.id"
+        @click="activate(tab.id)"
+        @auxclick.middle="close(tab.id)"
+      >
+        <Icon :name="tab.icon" class="tab-icon" />
+        <span class="tab-title">{{ tab.title }}</span>
+        <button class="tab-close" type="button" :aria-label="`Close ${tab.title}`" @click.stop="close(tab.id)">
+          ×
+        </button>
+      </div>
+    </div>
     <div class="tab-tools">
       <button
         class="tab-version"
-        :class="{ active: route.name === 'changelog' }"
         type="button"
         title="Open the change log"
-        @click="toggle('changelog')"
+        @click="activate('changelog')"
       >
         <span class="tab-version-prefix">v</span>{{ appVersion }}
       </button>
@@ -118,11 +116,10 @@ onBeforeUnmount(() => {
       </button>
       <button
         class="tab-tool"
-        :class="{ active: route.name === 'settings' }"
         type="button"
-        title="Settings"
+        title="Settings (⌘,)"
         aria-label="Settings"
-        @click="toggle('settings')"
+        @click="activate('settings')"
       >
         <Icon name="settings" />
       </button>

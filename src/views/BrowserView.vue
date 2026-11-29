@@ -40,8 +40,6 @@ const selected = ref(new Set<number>());
 const anchor = ref<number | null>(null);
 const progress = ref<Progress | null>(null);
 const downloading = ref(false);
-const saved = ref<string[]>([]);
-const notice = ref("");
 
 /** Selected files and folders, in list order. */
 const selectedEntries = computed(() => entries.value.filter((e) => selected.value.has(e.handle)));
@@ -164,8 +162,6 @@ function activate(e: Entry) {
 async function startDownload(items: Entry[]) {
   if (!items.length || downloading.value || !storage.value) return;
   downloading.value = true;
-  saved.value = [];
-  notice.value = "";
   const files = items.filter((e) => !e.isFolder);
   progress.value = {
     phase: items.some((e) => e.isFolder) ? "scanning" : "downloading",
@@ -176,13 +172,28 @@ async function startDownload(items: Entry[]) {
     totalBytes: files.reduce((sum, e) => sum + e.size, 0),
   };
   try {
-    saved.value = await api.download(storage.value.id, items);
+    const saved = await api.download(storage.value.id, items);
+    toastSaved(saved);
   } catch (e) {
-    notice.value = String(e);
+    const message = String(e);
+    /* Cancelling is the user's choice, not a failure. */
+    showToast(message, message.startsWith("Download cancelled") ? "info" : "error");
   } finally {
     downloading.value = false;
     progress.value = null;
   }
+}
+
+/** "Saved IMG_0042.jpg to Downloads", with a button to show it in Finder. */
+function toastSaved(paths: string[]) {
+  if (!paths.length) return;
+  const name = (path: string) => path.split("/").pop() ?? path;
+  const folder = paths[0].split("/").slice(-2, -1)[0] ?? "your download folder";
+  const what = paths.length === 1 ? name(paths[0]) : `${paths.length} items`;
+  showToast(`Saved ${what} to ${folder}.`, "info", {
+    label: "Show in Finder",
+    run: () => void revealItemInDir(paths[paths.length - 1]).catch((e) => showToast(String(e), "error")),
+  });
 }
 
 const overall = computed(() => {
@@ -260,9 +271,16 @@ const menuNoun = computed(() => {
   return items[0].isFolder ? "Folder" : "File";
 });
 
-/** Right-clicking a row outside the selection selects just that row, like Finder. */
-async function openMenu(e: Entry, ev: MouseEvent) {
-  if (!selected.value.has(e.handle)) {
+/**
+ * Right-click a row: outside the selection, that row becomes the selection,
+ * like Finder. Right-click empty space (no row): clear the selection, so
+ * the menu only offers Reload.
+ */
+async function openMenu(e: Entry | null, ev: MouseEvent) {
+  if (!e) {
+    selected.value = new Set();
+    anchor.value = null;
+  } else if (!selected.value.has(e.handle)) {
     selected.value = new Set([e.handle]);
     anchor.value = e.handle;
   }
@@ -444,7 +462,10 @@ function usedPct(s: StorageSummary) {
         :class="{ active: storage?.id === s.id }"
         @click="openStorage(s)"
       >
-        <span class="label ellipsis" :title="s.label">{{ s.label }}</span>
+        <span class="storage-head">
+          <span class="label ellipsis" :title="s.label">{{ s.label }}</span>
+          <Icon :name="s.removable ? 'sdcard' : 'phone'" class="storage-icon" />
+        </span>
         <span class="usage">
           <span>{{ Math.round(usedPct(s)) }}% used</span>
           <span>{{ formatSize(s.capacityBytes - s.freeBytes, 1) }} / {{ formatSize(s.capacityBytes) }}</span>
@@ -489,7 +510,7 @@ function usedPct(s: StorageSummary) {
             </button>
           </template>
         </nav>
-        <button class="icon-btn" title="Refresh (⌘R)" aria-label="Refresh" :disabled="loading" @click="load">
+        <button class="icon-btn" title="Reload (⌘R)" aria-label="Reload" :disabled="loading" @click="load">
           <Icon name="refresh" />
         </button>
         <button
@@ -503,7 +524,7 @@ function usedPct(s: StorageSummary) {
         </button>
       </header>
 
-      <div class="list" :class="{ dim: loading }" @scroll="closeMenu">
+      <div class="list" :class="{ dim: loading }" @scroll="closeMenu" @contextmenu.prevent="openMenu(null, $event)">
         <div class="row-item head">
           <span>Name</span><span>Date Modified</span><span class="num">Size</span>
         </div>
@@ -516,7 +537,7 @@ function usedPct(s: StorageSummary) {
           :class="{ selected: selected.has(e.handle) }"
           @click="select(e, $event)"
           @dblclick="activate(e)"
-          @contextmenu.prevent="openMenu(e, $event)"
+          @contextmenu.prevent.stop="openMenu(e, $event)"
         >
           <span class="name">
             <Icon :name="e.isFolder ? 'folder' : 'file'" class="kind" :class="{ folder: e.isFolder }" />
@@ -542,14 +563,6 @@ function usedPct(s: StorageSummary) {
           <span class="progress"><span :style="{ width: overall + '%' }" /></span>
           <button class="link" @click="api.cancelDownload()">Cancel</button>
         </template>
-        <template v-else-if="saved.length">
-          <span class="ellipsis">
-            Saved {{ saved.length === 1 ? saved[0].split("/").pop() : `${saved.length} files` }} to
-            {{ saved[0].split("/").slice(-2, -1)[0] }}
-          </span>
-          <button class="link" @click="revealItemInDir(saved[saved.length - 1])">Show in Finder</button>
-        </template>
-        <span v-else-if="notice">{{ notice }}</span>
         <span v-else class="muted">
           {{ fileCount }} item{{ fileCount === 1 ? "" : "s" }}<template v-if="selected.size">, {{ selected.size }} selected</template><template v-if="hiddenCount">, {{ hiddenCount }} hidden</template>
         </span>
@@ -563,26 +576,42 @@ function usedPct(s: StorageSummary) {
         :style="{ left: `${menu.x}px`, top: `${menu.y}px` }"
         @contextmenu.prevent
       >
-        <button class="menu-item" type="button" role="menuitem" :disabled="downloading" @click="fromMenu(startDownload)">
-          <Icon name="download" />
-          <span>Download{{ menuItems.length > 1 ? ` ${menuItems.length} Items` : "" }}</span>
+        <template v-if="menuItems.length">
+          <button
+            class="menu-item"
+            type="button"
+            role="menuitem"
+            :disabled="downloading"
+            @click="fromMenu(startDownload)"
+          >
+            <Icon name="download" />
+            <span>Download{{ menuItems.length > 1 ? ` ${menuItems.length} Items` : "" }}</span>
+          </button>
+          <button class="menu-item" type="button" role="menuitem" @click="fromMenu(copyNames)">
+            <Icon name="copy" />
+            <span>{{ menuItems.length === 1 ? `Copy ${menuNoun} Name` : "Copy Names" }}</span>
+          </button>
+          <div class="menu-sep" role="separator" />
+        </template>
+        <button class="menu-item" type="button" role="menuitem" :disabled="loading" @click="fromMenu(() => load())">
+          <Icon name="refresh" />
+          <span>Reload</span>
+          <kbd>⌘R</kbd>
         </button>
-        <button class="menu-item" type="button" role="menuitem" @click="fromMenu(copyNames)">
-          <Icon name="copy" />
-          <span>{{ menuItems.length === 1 ? `Copy ${menuNoun} Name` : "Copy Names" }}</span>
-        </button>
-        <div class="menu-sep" role="separator" />
-        <button
-          class="menu-item danger"
-          type="button"
-          role="menuitem"
-          :disabled="downloading"
-          @click="fromMenu(deleteItems)"
-        >
-          <Icon name="trash" />
-          <span>Delete {{ menuNoun }}…</span>
-          <kbd>⌘⌫</kbd>
-        </button>
+        <template v-if="menuItems.length">
+          <div class="menu-sep" role="separator" />
+          <button
+            class="menu-item danger"
+            type="button"
+            role="menuitem"
+            :disabled="downloading"
+            @click="fromMenu(deleteItems)"
+          >
+            <Icon name="trash" />
+            <span>Delete {{ menuNoun }}…</span>
+            <kbd>⌘⌫</kbd>
+          </button>
+        </template>
       </div>
     </main>
   </div>

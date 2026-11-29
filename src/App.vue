@@ -1,21 +1,34 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import TitleBar from "./components/TitleBar.vue";
+import { trackTabs, useTabs } from "./tabs";
 import BrowserView from "./views/BrowserView.vue";
 import { errorMessage } from "./api";
 import { dismissToast, loadSettings, settings, showToast, toast } from "./store";
 
 const route = useRoute();
 const router = useRouter();
+trackTabs(router);
+const { active: activeTab, close: closeTab } = useTabs(router);
 
-/* Escape leaves Settings or the change log, unless it's for a text field. */
+/* Escape closes the Settings or Change Log tab, unless it's for a text field. */
 function onKeydown(event: KeyboardEvent) {
-  if (event.key !== "Escape" || route.name === "browser") return;
+  if (event.key !== "Escape" || !activeTab.value) return;
   if ((event.target as HTMLElement | null)?.closest("input, textarea, select")) return;
   event.preventDefault();
-  void router.push("/");
+  closeTab(activeTab.value);
 }
+
+/** ⌘W from the menu: close the active tab, or the window when none is open. */
+function closeTabOrWindow() {
+  if (activeTab.value) closeTab(activeTab.value);
+  else void getCurrentWindow().close();
+}
+
+let unlistenClose: UnlistenFn | undefined;
 
 function onContextMenu(event: MouseEvent) {
   /* The webview's default menu (Reload, Inspect) only gets in the way. */
@@ -25,6 +38,7 @@ function onContextMenu(event: MouseEvent) {
 onMounted(async () => {
   window.addEventListener("keydown", onKeydown);
   window.addEventListener("contextmenu", onContextMenu);
+  unlistenClose = await listen("close-tab-or-window", closeTabOrWindow).catch(() => undefined);
   try {
     await loadSettings();
   } catch (err) {
@@ -35,6 +49,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeydown);
   window.removeEventListener("contextmenu", onContextMenu);
+  unlistenClose?.();
 });
 </script>
 

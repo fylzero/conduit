@@ -107,6 +107,8 @@ pub struct StorageSummary {
     free_bytes: u64,
     capacity_bytes: u64,
     read_only: bool,
+    /// An SD card or USB drive, not the phone's own storage.
+    removable: bool,
 }
 
 #[derive(Serialize)]
@@ -234,6 +236,7 @@ fn storage_summaries(dev: &mut MtpDevice) -> Result<Vec<StorageSummary>, String>
             free_bytes: s.info.free_space_bytes,
             capacity_bytes: s.info.max_capacity,
             read_only: s.info.is_read_only(),
+            removable: s.info.is_removable(),
         })
         .collect())
 }
