@@ -37,7 +37,13 @@ It's a sibling of [Lockshot](https://github.com/fylzero/lockshot), [Shipyard](ht
 
 **[⬇️ Download Conduit for macOS (Apple Silicon)](https://github.com/fylzero/conduit/releases/latest/download/Conduit-macos-arm64.dmg)**
 
-Open the DMG and drag Conduit to Applications. Current builds are **Apple Silicon only**. Releases are signed with a Developer ID certificate and notarized by Apple.
+Open the DMG and drag Conduit to Applications. Or install it with [Homebrew](https://brew.sh):
+
+```sh
+brew install fylzero/tap/conduit
+```
+
+Conduit doesn't update itself yet, so `brew upgrade` keeps a Homebrew install current. Current builds are **Apple Silicon only**. Releases are signed with a Developer ID certificate and notarized by Apple.
 
 On the phone, unlock it and set its USB mode to **Transferring files** (swipe down from the top and tap the USB notification). If Android File Transfer is installed, quit it, or turn off its helper in *System Settings › General › Login Items*, so it doesn't grab the phone first.
 

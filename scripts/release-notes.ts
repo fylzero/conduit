@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { CHANGELOG } from "../src/changelog";
 
 const DOWNLOADS = [
-  "macOS: download Conduit-macos-arm64.dmg for Apple Silicon Macs, open it, and drag Conduit to Applications.",
+  "macOS: download Conduit-macos-arm64.dmg for Apple Silicon Macs, open it, and drag Conduit to Applications, or run `brew install fylzero/tap/conduit`.",
   "Releases are signed with a Developer ID certificate and notarized by Apple.",
 ];
 
