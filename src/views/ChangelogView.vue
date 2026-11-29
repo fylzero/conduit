@@ -1,12 +1,39 @@
 <script setup lang="ts">
-import { getVersion } from "@tauri-apps/api/app";
-import { ref } from "vue";
+import { onMounted } from "vue";
 import { CHANGELOG } from "../changelog";
+import { useUpdater } from "../composables/useUpdater";
+import { showToast } from "../store";
 
-const currentVersion = ref("");
-void getVersion()
-  .then((v) => (currentVersion.value = v))
-  .catch(() => {});
+const {
+  status,
+  statusText,
+  currentVersion,
+  availableVersion,
+  busy,
+  updateReady,
+  ensureCurrentVersion,
+  checkForUpdates,
+  showPrompt,
+} = useUpdater();
+
+onMounted(() => {
+  void ensureCurrentVersion();
+});
+
+async function onCheckForUpdates() {
+  if (updateReady.value) {
+    showPrompt();
+    return;
+  }
+  await checkForUpdates({ prompt: true });
+  if (status.value === "available") {
+    showPrompt();
+  } else if (status.value === "up-to-date") {
+    showToast("You're on the latest version.");
+  } else if (status.value === "error") {
+    showToast(statusText.value, "error");
+  }
+}
 </script>
 
 <template>
@@ -17,6 +44,11 @@ void getVersion()
           <h2>Change Log</h2>
           <p class="muted">What shipped in each Conduit release.</p>
         </div>
+        <button type="button" :disabled="busy" @click="onCheckForUpdates">
+          <template v-if="status === 'checking'">Checking…</template>
+          <template v-else-if="updateReady && availableVersion">Update to v{{ availableVersion }}</template>
+          <template v-else>Check for Updates</template>
+        </button>
       </div>
       <article v-for="release in CHANGELOG" :key="release.version" class="changelog-release">
         <header class="changelog-release-head">

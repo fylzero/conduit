@@ -8,6 +8,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 pub const OPEN_SETTINGS_ID: &str = "open-settings";
 pub const CLOSE_TAB_OR_WINDOW_ID: &str = "close-tab-or-window";
+pub const CHECK_FOR_UPDATES_ID: &str = "check-for-updates";
 /*
  * Not the predefined Quit: that sends terminate: straight to NSApp, which
  * ends the process before Tauri can stop it. This one lets "Open
@@ -35,6 +36,13 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         true,
         Some("CmdOrCtrl+,"),
     )?;
+    let check_updates = MenuItem::with_id(
+        app,
+        CHECK_FOR_UPDATES_ID,
+        "Check for Updates…",
+        true,
+        None::<&str>,
+    )?;
     let close = MenuItem::with_id(
         app,
         CLOSE_TAB_OR_WINDOW_ID,
@@ -59,6 +67,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                 true,
                 &[
                     &PredefinedMenuItem::about(app, None, Some(about_metadata))?,
+                    &check_updates,
                     &PredefinedMenuItem::separator(app)?,
                     &settings,
                     &PredefinedMenuItem::separator(app)?,
@@ -124,6 +133,10 @@ pub fn handle_event(app: &AppHandle, id: &str) {
         }
         CLOSE_TAB_OR_WINDOW_ID => {
             let _ = window.emit(CLOSE_TAB_OR_WINDOW_ID, ());
+        }
+        CHECK_FOR_UPDATES_ID => {
+            crate::background::show_main(app);
+            let _ = window.emit(CHECK_FOR_UPDATES_ID, ());
         }
         _ => {}
     }

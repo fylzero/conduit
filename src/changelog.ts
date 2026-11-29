@@ -7,6 +7,13 @@ export interface ChangelogRelease {
 /* Newest first. Add an entry with every version bump. */
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "1.1.0",
+    date: "Unreleased",
+    notes: [
+      "Updates: Conduit looks for a new version when it starts and every few hours, sends a notification when one is ready, and asks before installing it. An arrow in the tab bar shows an update is waiting. Check for Updates is in the Change Log and the Conduit menu, and Check for updates automatically (Settings → General) turns the automatic checks off.",
+    ],
+  },
+  {
     version: "1.0.0",
     date: "November 29, 2026",
     notes: [

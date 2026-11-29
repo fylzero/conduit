@@ -394,6 +394,16 @@ button.tab-tool.active:hover:not(:disabled) {
   color: var(--text);
 }
 
+.tab-tool.update,
+button.tab-tool.update:hover:not(:disabled),
+button.tab-tool.update:active {
+  color: var(--good);
+}
+
+button.tab-tool.update:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--good) 12%, transparent);
+}
+
 .tab-tool svg {
   width: 1.05rem;
   height: 1.05rem;
@@ -1678,4 +1688,8 @@ button.icon-btn:hover:not(:disabled) {
 .pair-done svg {
   width: 1.4rem;
   height: 1.4rem;
+}
+
+.update-error {
+  color: var(--bad);
 }

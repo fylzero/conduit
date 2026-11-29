@@ -59,8 +59,25 @@ for name in APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PAS
 Keep certificate files and passwords out of the repository, issue comments, and
 build logs.
 
-Conduit has no in-app updater yet, so it doesn't need the
-`TAURI_SIGNING_PRIVATE_KEY` secret the sibling apps use.
+### Updater signing key
+
+The in-app updater only installs updates signed with Conduit's own updater key, a
+separate thing from Apple's certificate. The private key is
+`~/.tauri/conduit.key` (made with `bun run tauri signer generate --ci -w
+~/.tauri/conduit.key`, no password); its public half is the `pubkey` in
+`src-tauri/tauri.conf.json`. Add the private key as a secret:
+
+```bash
+gh secret set TAURI_SIGNING_PRIVATE_KEY -R fylzero/conduit < ~/.tauri/conduit.key
+```
+
+The key has no password, so `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` can stay unset.
+Back the key up somewhere safe: if it's lost, installed copies can't verify new
+releases and have to be updated by hand once. The Release workflow stops early if
+the secret is missing.
+
+Releases then carry `Conduit.app.tar.gz`, its `.sig` and `latest.json`, which the
+updater reads from the latest release.
 
 ## Release and verification
 

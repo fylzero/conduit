@@ -83,6 +83,8 @@ export interface Settings {
   openOnPlugIn: boolean;
   /** Also find paired phones on the WiFi network (wireless debugging). */
   connectOverWifi: boolean;
+  /** Look for a new version at launch and every few hours. */
+  autoCheckUpdates: boolean;
 }
 
 export interface OffloadFolderPlan extends OffloadFolder {

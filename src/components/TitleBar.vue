@@ -13,12 +13,14 @@ import { onBeforeUnmount, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import Icon from "./Icon.vue";
 import { isMac } from "../platform";
+import { useUpdater } from "../composables/useUpdater";
 import { useTabs } from "../tabs";
 
 const router = useRouter();
 const { tabs, active, activate, close } = useTabs(router);
 
 const GITHUB_URL = "https://github.com/fylzero/conduit";
+const { updateReady, availableVersion, showPrompt } = useUpdater();
 const appVersion = ref("");
 
 void getVersion()
@@ -93,6 +95,16 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <div class="tab-tools">
+      <button
+        v-if="updateReady"
+        class="tab-tool update"
+        type="button"
+        :title="availableVersion ? `Update to v${availableVersion}` : 'Update available'"
+        :aria-label="availableVersion ? `Update to v${availableVersion}` : 'Update available'"
+        @click="showPrompt"
+      >
+        <Icon name="download" />
+      </button>
       <button
         class="tab-version"
         type="button"

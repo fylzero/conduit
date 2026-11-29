@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from "vue";
+import { onBeforeUnmount, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import Modal from "./components/Modal.vue";
 import TitleBar from "./components/TitleBar.vue";
 import WifiPairing from "./components/WifiPairing.vue";
 import { trackTabs, useTabs } from "./tabs";
 import BrowserView from "./views/BrowserView.vue";
 import { errorMessage } from "./api";
+import { useUpdater } from "./composables/useUpdater";
 import { dismissToast, loadSettings, pairingOpen, settings, showToast, toast } from "./store";
 
 const route = useRoute();
@@ -30,6 +32,36 @@ function closeTabOrWindow() {
 }
 
 let unlistenClose: UnlistenFn | undefined;
+let unlistenCheckForUpdates: UnlistenFn | undefined;
+let stopAutoChecks: (() => void) | undefined;
+
+const {
+  status: updateStatus,
+  statusText: updateStatusText,
+  currentVersion,
+  availableVersion,
+  busy: updateBusy,
+  promptOpen: updatePromptOpen,
+  checkForUpdates,
+  installUpdate,
+  dismissPrompt,
+  startAutoChecks,
+} = useUpdater();
+
+/** Check for Updates… in the Conduit menu: always answers, even when up to date. */
+async function onMenuCheckForUpdates() {
+  await checkForUpdates({ prompt: true });
+  if (updateStatus.value === "up-to-date") showToast("You're on the latest version.");
+  else if (updateStatus.value === "error") showToast(updateStatusText.value, "error");
+}
+
+/* Automatic checks start once settings say whether they're wanted. */
+watch(
+  () => settings.value !== null,
+  (loaded) => {
+    if (loaded && !stopAutoChecks) stopAutoChecks = startAutoChecks(() => settings.value?.autoCheckUpdates ?? true);
+  },
+);
 
 function onContextMenu(event: MouseEvent) {
   /* The webview's default menu (Reload, Inspect) only gets in the way. */
@@ -40,6 +72,9 @@ onMounted(async () => {
   window.addEventListener("keydown", onKeydown);
   window.addEventListener("contextmenu", onContextMenu);
   unlistenClose = await listen("close-tab-or-window", closeTabOrWindow).catch(() => undefined);
+  unlistenCheckForUpdates = await listen("check-for-updates", () => void onMenuCheckForUpdates()).catch(
+    () => undefined,
+  );
   try {
     await loadSettings();
   } catch (err) {
@@ -51,6 +86,8 @@ onBeforeUnmount(() => {
   window.removeEventListener("keydown", onKeydown);
   window.removeEventListener("contextmenu", onContextMenu);
   unlistenClose?.();
+  unlistenCheckForUpdates?.();
+  stopAutoChecks?.();
 });
 </script>
 
@@ -63,6 +100,23 @@ onBeforeUnmount(() => {
     </main>
 
     <WifiPairing v-if="pairingOpen" @close="pairingOpen = false" />
+
+    <Modal v-if="updatePromptOpen" title="Update available" @close="updateBusy ? undefined : dismissPrompt()">
+      <p>Conduit {{ availableVersion }} is available. You have {{ currentVersion }}.</p>
+      <p
+        v-if="updateStatus === 'downloading' || updateStatus === 'installing' || updateStatus === 'error'"
+        class="muted"
+        :class="{ 'update-error': updateStatus === 'error' }"
+      >
+        {{ updateStatusText }}
+      </p>
+      <template #actions>
+        <button class="ghost" type="button" :disabled="updateBusy" @click="dismissPrompt">Later</button>
+        <button class="primary" type="button" :disabled="updateBusy" @click="installUpdate">
+          Install and restart
+        </button>
+      </template>
+    </Modal>
 
     <div class="toast-layer" aria-live="polite">
       <Transition name="toast">

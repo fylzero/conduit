@@ -262,6 +262,19 @@ function onJsonKeydown(event: KeyboardEvent) {
           </div>
           <div class="row">
             <div class="row-label">
+              Check for updates automatically
+              <small>
+                Looks for a new version when Conduit starts and every few hours. You get a notification when one is
+                ready, and Conduit asks before installing it.
+              </small>
+            </div>
+            <label class="switch">
+              <input v-model="settings.autoCheckUpdates" type="checkbox" @change="saveSettingsSoon" />
+              <span />
+            </label>
+          </div>
+          <div class="row">
+            <div class="row-label">
               Show hidden files
               <small>Files and folders whose names start with a dot, like .thumbnails.</small>
             </div>

@@ -44,6 +44,8 @@ pub struct Settings {
     pub open_on_plug_in: bool,
     /// Also find paired phones on the WiFi network (wireless debugging).
     pub connect_over_wifi: bool,
+    /// Look for a new version at launch and every few hours.
+    pub auto_check_updates: bool,
 }
 
 impl Default for Settings {
@@ -56,6 +58,7 @@ impl Default for Settings {
             offload_folders: Vec::new(),
             open_on_plug_in: false,
             connect_over_wifi: false,
+            auto_check_updates: true,
         }
     }
 }

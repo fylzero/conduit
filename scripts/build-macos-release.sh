@@ -4,7 +4,7 @@ set -euo pipefail
 # tauri-action invokes this with: build --target aarch64-apple-darwin.
 # APPLE_SIGNING_IDENTITY overrides the local ad-hoc identity in tauri.conf.json.
 # Tauri imports the certificate, signs, notarizes with notarytool, and staples
-# the app before creating the DMG.
+# the app before creating the DMG and signed updater archive.
 bun run tauri "$@"
 
 # The Cargo workspace is at the repo root, so builds land in ./target.
@@ -33,8 +33,8 @@ verify_app() {
 
 verify_app "$bundle/macos/Conduit.app"
 
-# Verify the app people actually download, from inside the DMG, including
-# its stapled ticket.
+# Verify the apps people actually get, from the updater archive and from
+# inside the DMG, including their stapled tickets.
 scratch="$(mktemp -d)"
 mounted=0
 cleanup() {
@@ -44,7 +44,9 @@ cleanup() {
   rm -rf "$scratch"
 }
 trap cleanup EXIT
-mkdir "$scratch/mount"
+mkdir "$scratch/updater" "$scratch/mount"
+tar -xzf "$bundle/macos/Conduit.app.tar.gz" -C "$scratch/updater"
+verify_app "$scratch/updater/Conduit.app"
 
 shopt -s nullglob
 dmgs=("$bundle"/dmg/*.dmg)

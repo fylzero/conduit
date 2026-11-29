@@ -30,6 +30,7 @@ It's a sibling of [Lockshot](https://github.com/fylzero/lockshot), [Shipyard](ht
 - **Offload**: Mark folders like DCIM/Camera, then one click moves every file in them to your Mac, in the same folders as on the phone, and clears them off the phone. It shows what will move and checks there's room first, and each file is only removed from the phone after its copy is checked.
 - **Progress you can read**: Downloads and offloads show the current file, how much is done, the speed and the time left, and can be cancelled.
 - **Right-click menu**: Download, copy names, add to Offload, reload, and delete files and folders on the phone.
+- **Updates**: Conduit checks for a new version when it starts and every few hours, and asks before installing it. Check for Updates is also in the Change Log and the Conduit menu.
 - **Settings as JSON**: Choose the download folder, show hidden files, and pick a light, dark or system theme. Edit settings as JSON, or import and export them.
 
 ## Download & Installation
@@ -44,7 +45,7 @@ Open the DMG and drag Conduit to Applications. Or install it with [Homebrew](htt
 brew install fylzero/tap/conduit
 ```
 
-Conduit doesn't update itself yet, so `brew upgrade` keeps a Homebrew install current. Current builds are **Apple Silicon only**. Releases are signed with a Developer ID certificate and notarized by Apple.
+Versions after 1.0.0 update themselves (1.0.0 needs updating by hand once), and `brew upgrade` keeps a Homebrew install current too. Current builds are **Apple Silicon only**. Releases are signed with a Developer ID certificate and notarized by Apple.
 
 On the phone, unlock it and set its USB mode to **Transferring files** (swipe down from the top and tap the USB notification). If Android File Transfer is installed, quit it, or turn off its helper in *System Settings › General › Login Items*, so it doesn't grab the phone first.
 
@@ -128,6 +129,12 @@ bun run tauri build
 ```
 
 The app and DMG land in `target/release/bundle/`. Local builds are ad-hoc signed.
+
+Release builds also make the signed archive the in-app updater downloads, so they need Conduit's updater key; without it, Tauri stops after bundling with an error about the missing private key:
+
+```bash
+TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/conduit.key)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" bun run tauri build
+```
 
 ### Running checks
 
