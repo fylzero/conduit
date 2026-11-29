@@ -23,11 +23,15 @@ export interface Entry {
 }
 
 export interface Progress {
+  /** "scanning" while folders are walked, then "downloading". */
+  phase: "scanning" | "downloading";
+  /** The file being downloaded, or the folder being scanned. */
+  name: string;
+  /** 0-based file number, and how many files there are (found so far, while scanning). */
   index: number;
   count: number;
-  name: string;
-  done: number;
-  total: number;
+  doneBytes: number;
+  totalBytes: number;
 }
 
 export const connect = () => invoke<DeviceSummary>("connect");
@@ -39,8 +43,12 @@ export const onPhoneConnected = (cb: () => void): Promise<UnlistenFn> => listen(
 export const onPhoneDisconnected = (cb: () => void): Promise<UnlistenFn> => listen("phone-disconnected", () => cb());
 export const listFolder = (storageId: number, parent: number | null) =>
   invoke<Entry[]>("list_folder", { storageId, parent });
-export const download = (items: Pick<Entry, "handle" | "name" | "size">[]) =>
-  invoke<string[]>("download", { items });
+/** Download files and folders (folders with everything in them); returns the saved paths. */
+export const download = (storageId: number, items: Pick<Entry, "handle" | "name" | "size" | "isFolder">[]) =>
+  invoke<string[]>("download", { storageId, items });
+/** Delete files and folders on the phone; folders go with everything in them. */
+export const deleteObjects = (storageId: number, items: Pick<Entry, "handle" | "isFolder">[]) =>
+  invoke<void>("delete_objects", { storageId, items });
 export const cancelDownload = () => invoke<void>("cancel_download");
 export const onProgress = (cb: (p: Progress) => void): Promise<UnlistenFn> =>
   listen<Progress>("download-progress", (e) => cb(e.payload));

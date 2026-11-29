@@ -53,6 +53,8 @@ pub mod response {
     pub const STORE_FULL: u16 = 0x200C;
     pub const STORE_READ_ONLY: u16 = 0x200E;
     pub const ACCESS_DENIED: u16 = 0x200F;
+    pub const PARTIAL_DELETION: u16 = 0x2012;
+    pub const OBJECT_WRITE_PROTECTED: u16 = 0x200D;
     pub const DEVICE_BUSY: u16 = 0x2019;
     pub const SESSION_ALREADY_OPEN: u16 = 0x201E;
 
@@ -71,6 +73,8 @@ pub mod response {
             STORE_FULL => "StoreFull",
             STORE_READ_ONLY => "StoreReadOnly",
             ACCESS_DENIED => "AccessDenied",
+            PARTIAL_DELETION => "PartialDeletion",
+            OBJECT_WRITE_PROTECTED => "ObjectWriteProtected",
             DEVICE_BUSY => "DeviceBusy",
             SESSION_ALREADY_OPEN => "SessionAlreadyOpen",
             _ => "Unknown",

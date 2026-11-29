@@ -1120,3 +1120,79 @@ button.icon-btn:hover:not(:disabled) {
   width: 160px;
   flex: none;
 }
+
+/* ---- Right-click menu (the menu look Lockshot uses) ---- */
+
+.menu-pop {
+  position: fixed;
+  z-index: 70;
+  min-width: 13rem;
+  padding: 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-raised);
+  box-shadow: 0 12px 30px var(--shadow-strong);
+  display: flex;
+  flex-direction: column;
+}
+
+.menu-item,
+.menu-item:hover:not(:disabled) {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  padding: 0.35rem 0.55rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: default;
+}
+
+.menu-item:hover:not(:disabled) {
+  background: var(--accent);
+  color: #fff;
+}
+
+.menu-item span {
+  flex: 1;
+}
+
+.menu-item svg {
+  color: var(--muted);
+}
+
+.menu-item:hover:not(:disabled) svg {
+  color: inherit;
+}
+
+.menu-item.danger {
+  color: var(--bad);
+}
+
+.menu-item.danger svg {
+  color: currentColor;
+}
+
+.menu-item.danger:hover:not(:disabled) {
+  background: var(--bad);
+  color: #fff;
+}
+
+.menu-item kbd {
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.menu-item:hover:not(:disabled) kbd {
+  color: inherit;
+}
+
+.menu-sep {
+  height: 1px;
+  margin: 0.25rem 0.4rem;
+  background: var(--border);
+}

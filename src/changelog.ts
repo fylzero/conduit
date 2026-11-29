@@ -14,6 +14,8 @@ export const CHANGELOG: ChangelogRelease[] = [
       "Conduit notices on its own when you plug a phone in or unplug it, so there's nothing to click. If the phone is locked or still set to charging only, Conduit shows how to allow file access, and the storage appears as soon as you do, and if another app is holding the phone, Conduit keeps trying until it's free.",
       "Browse folders with breadcrumbs, select files like in Finder (⌘-click, Shift-click, ⌘A) and download them with Download, a double-click or Return. Downloads show progress and can be cancelled.",
       "Large files work, including videos over 4 GB.",
+      "Select folders as well as files and click Download: folders come down with everything in them, subfolders and all, in the same structure.",
+      "Right-click a file or folder, or a selection, to Download it, copy its name, or Delete it. Deleting asks first, takes a folder with everything in it, and can't be undone. ⌘⌫ deletes the selection too.",
       "Each storage shows how full it is. Drag the sidebar's right edge to make it wider or narrower; double-click the edge to reset it.",
       "If another app is holding the phone, such as Android File Transfer, Photos or Image Capture, Conduit says which to quit.",
       "A title bar like Lockshot, Recon and Shipyard: the version opens this change log, and the cog, or Settings… (⌘,) in the Conduit menu, opens Settings. Click either again, or press Escape, to go back to your files.",

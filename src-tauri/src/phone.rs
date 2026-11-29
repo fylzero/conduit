@@ -126,16 +126,33 @@ pub struct DownloadItem {
     handle: u32,
     name: String,
     size: u64,
+    is_folder: bool,
 }
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct Progress {
+    /// "scanning" while folders are walked, then "downloading".
+    phase: &'static str,
+    /// The file being downloaded, or the folder being scanned.
+    name: String,
+    /// 0-based file number, and how many files there are in all.
     index: usize,
     count: usize,
-    name: String,
-    done: u64,
-    total: u64,
+    /// Bytes of every file in the download, and how many are done.
+    done_bytes: u64,
+    total_bytes: u64,
+}
+
+/// One step of a download, worked out before any file is fetched.
+enum Job {
+    Folder(PathBuf),
+    File {
+        handle: u32,
+        size: u64,
+        dest: PathBuf,
+        name: String,
+    },
 }
 
 /// Run `f` with the open device on a blocking thread.
@@ -268,14 +285,16 @@ pub async fn list_folder(
     .await
 }
 
-/// Download files into the download folder from settings (Downloads by
-/// default), one after another. Emits `download-progress` events and
-/// returns the saved paths.
+/// Download files and folders into the download folder from settings
+/// (Downloads by default). Folders are copied with everything in them,
+/// keeping their structure. Emits `download-progress` events and returns
+/// the saved top-level paths.
 #[tauri::command]
 pub async fn download(
     app: AppHandle,
     phone: State<'_, Phone>,
     prefs: State<'_, SettingsState>,
+    storage_id: u32,
     items: Vec<DownloadItem>,
 ) -> Result<Vec<PathBuf>, String> {
     let current = prefs.0.lock().unwrap().clone();
@@ -290,48 +309,215 @@ pub async fn download(
     let cancel = phone.cancel.clone();
 
     with_device(&phone, move |dev| {
-        let count = items.len();
+        let cancelled = || cancel.load(Ordering::SeqCst);
+        let emit = |progress: Progress| {
+            let _ = app.emit("download-progress", progress);
+        };
+
+        // 1. Work out every folder and file, so progress covers the whole job.
+        let mut jobs = Vec::new();
         let mut saved = Vec::new();
-        for (index, item) in items.into_iter().enumerate() {
-            let dest = unique_path(&dir, &item.name);
-            let file = File::create(&dest)
-                .map_err(|e| format!("Could not create {}: {e}", dest.display()))?;
-            let mut out = BufWriter::with_capacity(1 << 20, file);
-
-            let mut last_emit = 0u64;
-            let result = dev.download(item.handle, item.size, &mut out, &mut |done| {
-                // ~100 updates per file is plenty for a progress bar.
-                if done - last_emit >= (item.size / 100).max(1 << 20) || done == item.size {
-                    last_emit = done;
-                    let _ = app.emit(
-                        "download-progress",
-                        Progress {
-                            index,
-                            count,
-                            name: item.name.clone(),
-                            done,
-                            total: item.size,
-                        },
-                    );
-                }
-                !cancel.load(Ordering::SeqCst)
-            });
-            let result =
-                result.and_then(|_| std::io::Write::flush(&mut out).map_err(mtp_core::Error::Io));
-            drop(out);
-
-            if let Err(e) = result {
-                let _ = std::fs::remove_file(&dest); // no half-written files
-                return Err(match e {
-                    mtp_core::Error::Cancelled => "Download cancelled.".to_string(),
-                    other => format!("{}: {other}", item.name),
+        for item in &items {
+            let dest = unique_path(&dir, &item.name, item.is_folder);
+            saved.push(dest.clone());
+            if item.is_folder {
+                jobs.push(Job::Folder(dest.clone()));
+                scan(
+                    dev,
+                    storage_id,
+                    item.handle,
+                    &dest,
+                    &mut jobs,
+                    &mut |name, files| {
+                        emit(Progress {
+                            phase: "scanning",
+                            name: name.to_string(),
+                            index: 0,
+                            count: files,
+                            done_bytes: 0,
+                            total_bytes: 0,
+                        });
+                        !cancelled()
+                    },
+                )?;
+            } else {
+                jobs.push(Job::File {
+                    handle: item.handle,
+                    size: item.size,
+                    dest,
+                    name: item.name.clone(),
                 });
             }
-            saved.push(dest);
+        }
+
+        let count = jobs
+            .iter()
+            .filter(|j| matches!(j, Job::File { .. }))
+            .count();
+        let total_bytes: u64 = jobs
+            .iter()
+            .map(|j| match j {
+                Job::File { size, .. } => *size,
+                Job::Folder(_) => 0,
+            })
+            .sum();
+
+        // 2. Create the folders and fetch the files, in order.
+        let mut done_before = 0u64;
+        let mut index = 0usize;
+        for job in jobs {
+            match job {
+                Job::Folder(path) => std::fs::create_dir_all(&path)
+                    .map_err(|e| format!("Could not create {}: {e}", path.display()))?,
+                Job::File {
+                    handle,
+                    size,
+                    dest,
+                    name,
+                } => {
+                    let file = File::create(&dest)
+                        .map_err(|e| format!("Could not create {}: {e}", dest.display()))?;
+                    let mut out = BufWriter::with_capacity(1 << 20, file);
+                    let mut last_emit = 0u64;
+                    emit(Progress {
+                        phase: "downloading",
+                        name: name.clone(),
+                        index,
+                        count,
+                        done_bytes: done_before,
+                        total_bytes,
+                    });
+                    let result = dev.download(handle, size, &mut out, &mut |done| {
+                        // ~100 updates per file is plenty for a progress bar.
+                        if done - last_emit >= (size / 100).max(1 << 20) || done == size {
+                            last_emit = done;
+                            emit(Progress {
+                                phase: "downloading",
+                                name: name.clone(),
+                                index,
+                                count,
+                                done_bytes: done_before + done,
+                                total_bytes,
+                            });
+                        }
+                        !cancelled()
+                    });
+                    let result = result
+                        .and_then(|_| std::io::Write::flush(&mut out).map_err(mtp_core::Error::Io));
+                    drop(out);
+                    if let Err(e) = result {
+                        let _ = std::fs::remove_file(&dest); // no half-written files
+                        return Err(match e {
+                            mtp_core::Error::Cancelled if index > 0 => {
+                                format!("Download cancelled after {index} of {count} files.")
+                            }
+                            mtp_core::Error::Cancelled => "Download cancelled.".to_string(),
+                            other => format!("{name}: {other}"),
+                        });
+                    }
+                    done_before += size;
+                    index += 1;
+                }
+            }
         }
         Ok(saved)
     })
     .await
+}
+
+/// Add a folder's contents to `jobs`, depth first, mirroring its structure
+/// under `dest`. `progress` hears the folder being read and how many files
+/// were found so far, and returns `false` to cancel.
+fn scan(
+    dev: &mut MtpDevice,
+    storage_id: u32,
+    folder: u32,
+    dest: &Path,
+    jobs: &mut Vec<Job>,
+    progress: &mut dyn FnMut(&str, usize) -> bool,
+) -> Result<(), String> {
+    let files = jobs
+        .iter()
+        .filter(|j| matches!(j, Job::File { .. }))
+        .count();
+    let label = dest
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if !progress(&label, files) {
+        return Err("Download cancelled.".into());
+    }
+    for child in dev
+        .list(storage_id, Some(folder))
+        .map_err(|e| e.to_string())?
+    {
+        let path = dest.join(safe_name(&child.info.filename));
+        if child.info.is_folder() {
+            jobs.push(Job::Folder(path.clone()));
+            scan(dev, storage_id, child.handle, &path, jobs, progress)?;
+        } else {
+            jobs.push(Job::File {
+                handle: child.handle,
+                size: child.info.size,
+                dest: path,
+                name: child.info.filename,
+            });
+        }
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteItem {
+    handle: u32,
+    is_folder: bool,
+}
+
+/// Delete files and folders on the phone. A folder goes with everything
+/// in it. Stops at the first failure and says how many were deleted.
+#[tauri::command]
+pub async fn delete_objects(
+    phone: State<'_, Phone>,
+    storage_id: u32,
+    items: Vec<DeleteItem>,
+) -> Result<(), String> {
+    with_device(&phone, move |dev| {
+        for (n, item) in items.iter().enumerate() {
+            delete_one(dev, storage_id, item.handle, item.is_folder).map_err(|e| {
+                if n == 0 {
+                    format!("Could not delete: {e}")
+                } else {
+                    format!("Deleted {n} of {}, then: {e}", items.len())
+                }
+            })?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Android deletes a folder with its contents in one go. If a device
+/// refuses, empty the folder first and try once more.
+fn delete_one(
+    dev: &mut MtpDevice,
+    storage_id: u32,
+    handle: u32,
+    is_folder: bool,
+) -> Result<(), String> {
+    match dev.delete(handle) {
+        Ok(()) => Ok(()),
+        Err(mtp_core::Error::Response { .. }) if is_folder => {
+            for child in dev
+                .list(storage_id, Some(handle))
+                .map_err(|e| e.to_string())?
+            {
+                delete_one(dev, storage_id, child.handle, child.info.is_folder())?;
+            }
+            dev.delete(handle).map_err(|e| e.to_string())
+        }
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 #[tauri::command]
@@ -339,16 +525,26 @@ pub fn cancel_download(phone: State<'_, Phone>) {
     phone.cancel.store(true, Ordering::SeqCst);
 }
 
+/// A device file name made safe as one path component: no separators, and
+/// never "." or "..", so a hostile name can't escape the download folder.
+fn safe_name(name: &str) -> String {
+    let name = name.replace(['/', ':', '\\'], "_");
+    match name.as_str() {
+        "" | "." | ".." => "_".to_string(),
+        _ => name,
+    }
+}
+
 /// `dir/name`, or `dir/name (1).ext` and so on if that already exists.
-fn unique_path(dir: &Path, name: &str) -> PathBuf {
-    // Device filenames should never contain separators, but don't trust it.
-    let name = name.replace(['/', ':'], "_");
+/// Folders get the counter at the end, since their dots aren't extensions.
+fn unique_path(dir: &Path, name: &str, is_folder: bool) -> PathBuf {
+    let name = safe_name(name);
     let candidate = dir.join(&name);
     if !candidate.exists() {
         return candidate;
     }
     let (stem, ext) = match name.rsplit_once('.') {
-        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+        Some((s, e)) if !is_folder && !s.is_empty() => (s.to_string(), format!(".{e}")),
         _ => (name.clone(), String::new()),
     };
     (1..)
@@ -373,13 +569,27 @@ mod tests {
     fn unique_path_adds_a_counter() {
         let dir = std::env::temp_dir().join(format!("conduit-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(unique_path(&dir, "a.jpg"), dir.join("a.jpg"));
+        assert_eq!(unique_path(&dir, "a.jpg", false), dir.join("a.jpg"));
         std::fs::write(dir.join("a.jpg"), b"").unwrap();
-        assert_eq!(unique_path(&dir, "a.jpg"), dir.join("a (1).jpg"));
+        assert_eq!(unique_path(&dir, "a.jpg", false), dir.join("a (1).jpg"));
         std::fs::write(dir.join("a (1).jpg"), b"").unwrap();
-        assert_eq!(unique_path(&dir, "a.jpg"), dir.join("a (2).jpg"));
-        assert_eq!(unique_path(&dir, "../x"), dir.join(".._x"));
+        assert_eq!(unique_path(&dir, "a.jpg", false), dir.join("a (2).jpg"));
+        assert_eq!(unique_path(&dir, "../x", false), dir.join(".._x"));
+        std::fs::create_dir(dir.join("com.example")).unwrap();
+        assert_eq!(
+            unique_path(&dir, "com.example", true),
+            dir.join("com.example (1)")
+        );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn safe_name_stays_inside_the_folder() {
+        assert_eq!(safe_name(".."), "_");
+        assert_eq!(safe_name("."), "_");
+        assert_eq!(safe_name(""), "_");
+        assert_eq!(safe_name("a/b\\c:d"), "a_b_c_d");
+        assert_eq!(safe_name(".thumbnails"), ".thumbnails");
     }
 
     #[test]

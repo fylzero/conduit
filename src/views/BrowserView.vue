@@ -3,14 +3,16 @@
  * The phone's storage: the main screen. App.vue keeps it alive behind
  * Settings and the change log, so going there and back keeps your place.
  */
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { ask } from "@tauri-apps/plugin-dialog";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import Icon from "../components/Icon.vue";
 import * as api from "../api";
 import type { DeviceSummary, Entry, Progress, StorageSummary } from "../api";
 import { formatDate, formatSize } from "../format";
-import { saveSettingsSoon, settings } from "../store";
+import { saveSettingsSoon, settings, showToast } from "../store";
 
 const props = defineProps<{ active: boolean }>();
 
@@ -41,9 +43,8 @@ const downloading = ref(false);
 const saved = ref<string[]>([]);
 const notice = ref("");
 
-const selectedFiles = computed(() =>
-  entries.value.filter((e) => selected.value.has(e.handle) && !e.isFolder),
-);
+/** Selected files and folders, in list order. */
+const selectedEntries = computed(() => entries.value.filter((e) => selected.value.has(e.handle)));
 const fileCount = computed(() => entries.value.length);
 const hiddenCount = computed(() => allEntries.value.length - entries.value.length);
 
@@ -159,14 +160,23 @@ function activate(e: Entry) {
   else startDownload([e]);
 }
 
+/** Download files and folders; folders come with everything in them. */
 async function startDownload(items: Entry[]) {
-  if (!items.length || downloading.value) return;
+  if (!items.length || downloading.value || !storage.value) return;
   downloading.value = true;
   saved.value = [];
   notice.value = "";
-  progress.value = { index: 0, count: items.length, name: items[0].name, done: 0, total: items[0].size };
+  const files = items.filter((e) => !e.isFolder);
+  progress.value = {
+    phase: items.some((e) => e.isFolder) ? "scanning" : "downloading",
+    name: items[0].name,
+    index: 0,
+    count: files.length,
+    doneBytes: 0,
+    totalBytes: files.reduce((sum, e) => sum + e.size, 0),
+  };
   try {
-    saved.value = await api.download(items);
+    saved.value = await api.download(storage.value.id, items);
   } catch (e) {
     notice.value = String(e);
   } finally {
@@ -177,10 +187,123 @@ async function startDownload(items: Entry[]) {
 
 const overall = computed(() => {
   const p = progress.value;
-  if (!p) return 0;
-  const file = p.total ? p.done / p.total : 1;
-  return ((p.index + file) / p.count) * 100;
+  return p && p.totalBytes ? (p.doneBytes / p.totalBytes) * 100 : 0;
 });
+
+/* ---- Delete ---- */
+
+function describe(items: Entry[]) {
+  if (items.length === 1) {
+    const [e] = items;
+    return e.isFolder ? `the folder “${e.name}” and everything in it` : `“${e.name}”`;
+  }
+  const folders = items.filter((e) => e.isFolder).length;
+  const files = items.length - folders;
+  const parts = [
+    folders && `${folders} folder${folders === 1 ? "" : "s"}`,
+    files && `${files} file${files === 1 ? "" : "s"}`,
+  ].filter(Boolean);
+  return parts.join(" and ") + (folders ? ", with everything in the folders" : "");
+}
+
+async function deleteItems(items: Entry[]) {
+  if (!items.length || downloading.value || !storage.value) return;
+  const ok = await ask(`Delete ${describe(items)} from your phone?\n\nThis can't be undone.`, {
+    title: items.length === 1 ? `Delete ${items[0].isFolder ? "folder" : "file"}` : `Delete ${items.length} items`,
+    kind: "warning",
+    okLabel: "Delete",
+    cancelLabel: "Cancel",
+  }).catch(() => false);
+  if (!ok || !storage.value) return;
+  try {
+    await api.deleteObjects(storage.value.id, items);
+    showToast(items.length === 1 ? `Deleted ${items[0].name}.` : `Deleted ${items.length} items.`);
+  } catch (e) {
+    showToast(String(e), "error");
+  }
+  await load();
+  await refreshUsage();
+}
+
+/** Free space changes after a delete; update the sidebar. */
+async function refreshUsage() {
+  try {
+    const storages = await api.refreshStorages();
+    if (!device.value) return;
+    device.value = { ...device.value, storages };
+    storage.value = storages.find((s) => s.id === storage.value?.id) ?? storage.value;
+  } catch {
+    /* an unplug is reported separately */
+  }
+}
+
+/* ---- Copy names ---- */
+
+async function copyNames(items: Entry[]) {
+  if (!items.length) return;
+  try {
+    await writeText(items.map((e) => e.name).join("\n"));
+    showToast(items.length === 1 ? `Copied “${items[0].name}”.` : `Copied ${items.length} names.`);
+  } catch (e) {
+    showToast(String(e), "error");
+  }
+}
+
+/* ---- Right-click menu ---- */
+
+const menu = ref<{ x: number; y: number } | null>(null);
+const menuEl = ref<HTMLElement | null>(null);
+const menuItems = computed(() => selectedEntries.value);
+const menuNoun = computed(() => {
+  const items = menuItems.value;
+  if (items.length !== 1) return `${items.length} Items`;
+  return items[0].isFolder ? "Folder" : "File";
+});
+
+/** Right-clicking a row outside the selection selects just that row, like Finder. */
+async function openMenu(e: Entry, ev: MouseEvent) {
+  if (!selected.value.has(e.handle)) {
+    selected.value = new Set([e.handle]);
+    anchor.value = e.handle;
+  }
+  menu.value = { x: ev.clientX, y: ev.clientY };
+  window.addEventListener("pointerdown", closeMenuOnOutside, true);
+  window.addEventListener("keydown", closeMenuOnEscape, true);
+  window.addEventListener("blur", closeMenu);
+  /* Keep it inside the window. */
+  await nextTick();
+  const el = menuEl.value;
+  if (!el || !menu.value) return;
+  const { width, height } = el.getBoundingClientRect();
+  menu.value = {
+    x: Math.min(menu.value.x, window.innerWidth - width - 6),
+    y: Math.min(menu.value.y, window.innerHeight - height - 6),
+  };
+}
+
+function closeMenu() {
+  menu.value = null;
+  window.removeEventListener("pointerdown", closeMenuOnOutside, true);
+  window.removeEventListener("keydown", closeMenuOnEscape, true);
+  window.removeEventListener("blur", closeMenu);
+}
+
+function closeMenuOnOutside(ev: PointerEvent) {
+  if (!menuEl.value?.contains(ev.target as Node)) closeMenu();
+}
+
+function closeMenuOnEscape(ev: KeyboardEvent) {
+  if (ev.key !== "Escape") return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  closeMenu();
+}
+
+function fromMenu(action: (items: Entry[]) => unknown) {
+  const items = menuItems.value;
+  closeMenu();
+  void action(items);
+}
 
 function selectAll() {
   selected.value = new Set(entries.value.map((e) => e.handle));
@@ -197,6 +320,10 @@ function onKey(ev: KeyboardEvent) {
   } else if (ev.metaKey && ev.key === "r") {
     ev.preventDefault();
     load();
+  } else if (ev.metaKey && ev.key === "Backspace") {
+    /* ⌘⌫ moves to the Trash in Finder; here it deletes, after asking. */
+    ev.preventDefault();
+    void deleteItems(selectedEntries.value);
   } else if (ev.key === "Enter" && selected.value.size === 1) {
     const e = entries.value.find((x) => selected.value.has(x.handle));
     if (e) activate(e);
@@ -218,6 +345,7 @@ onMounted(async () => {
   void connect();
 });
 onUnmounted(() => {
+  closeMenu();
   unlisten.forEach((fn) => fn());
   clearInterval(pollTimer);
   window.removeEventListener("keydown", onKey);
@@ -366,15 +494,16 @@ function usedPct(s: StorageSummary) {
         </button>
         <button
           class="primary"
-          :disabled="!selectedFiles.length || downloading"
-          @click="startDownload(selectedFiles)"
+          :disabled="!selectedEntries.length || downloading"
+          :title="selectedEntries.some((e) => e.isFolder) ? 'Folders download with everything in them' : undefined"
+          @click="startDownload(selectedEntries)"
         >
           <Icon name="download" />
-          Download{{ selectedFiles.length > 1 ? ` ${selectedFiles.length}` : "" }}
+          Download{{ selectedEntries.length > 1 ? ` ${selectedEntries.length}` : "" }}
         </button>
       </header>
 
-      <div class="list" :class="{ dim: loading }">
+      <div class="list" :class="{ dim: loading }" @scroll="closeMenu">
         <div class="row-item head">
           <span>Name</span><span>Date Modified</span><span class="num">Size</span>
         </div>
@@ -387,6 +516,7 @@ function usedPct(s: StorageSummary) {
           :class="{ selected: selected.has(e.handle) }"
           @click="select(e, $event)"
           @dblclick="activate(e)"
+          @contextmenu.prevent="openMenu(e, $event)"
         >
           <span class="name">
             <Icon :name="e.isFolder ? 'folder' : 'file'" class="kind" :class="{ folder: e.isFolder }" />
@@ -401,8 +531,13 @@ function usedPct(s: StorageSummary) {
       <footer class="status">
         <template v-if="progress">
           <span class="ellipsis">
-            {{ progress.count > 1 ? `${progress.index + 1} of ${progress.count}: ` : "" }}{{ progress.name }}
-            — {{ formatSize(progress.done) }} of {{ formatSize(progress.total) }}
+            <template v-if="progress.phase === 'scanning'">
+              Looking in {{ progress.name }}… {{ progress.count }} file{{ progress.count === 1 ? "" : "s" }} found
+            </template>
+            <template v-else>
+              {{ progress.count > 1 ? `${progress.index + 1} of ${progress.count}: ` : "" }}{{ progress.name }}
+              — {{ formatSize(progress.doneBytes) }} of {{ formatSize(progress.totalBytes) }}
+            </template>
           </span>
           <span class="progress"><span :style="{ width: overall + '%' }" /></span>
           <button class="link" @click="api.cancelDownload()">Cancel</button>
@@ -419,6 +554,36 @@ function usedPct(s: StorageSummary) {
           {{ fileCount }} item{{ fileCount === 1 ? "" : "s" }}<template v-if="selected.size">, {{ selected.size }} selected</template><template v-if="hiddenCount">, {{ hiddenCount }} hidden</template>
         </span>
       </footer>
+
+      <div
+        v-if="menu"
+        ref="menuEl"
+        class="menu-pop context-menu"
+        role="menu"
+        :style="{ left: `${menu.x}px`, top: `${menu.y}px` }"
+        @contextmenu.prevent
+      >
+        <button class="menu-item" type="button" role="menuitem" :disabled="downloading" @click="fromMenu(startDownload)">
+          <Icon name="download" />
+          <span>Download{{ menuItems.length > 1 ? ` ${menuItems.length} Items` : "" }}</span>
+        </button>
+        <button class="menu-item" type="button" role="menuitem" @click="fromMenu(copyNames)">
+          <Icon name="copy" />
+          <span>{{ menuItems.length === 1 ? `Copy ${menuNoun} Name` : "Copy Names" }}</span>
+        </button>
+        <div class="menu-sep" role="separator" />
+        <button
+          class="menu-item danger"
+          type="button"
+          role="menuitem"
+          :disabled="downloading"
+          @click="fromMenu(deleteItems)"
+        >
+          <Icon name="trash" />
+          <span>Delete {{ menuNoun }}…</span>
+          <kbd>⌘⌫</kbd>
+        </button>
+      </div>
     </main>
   </div>
 </template>

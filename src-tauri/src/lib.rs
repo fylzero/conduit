@@ -28,6 +28,7 @@ pub fn run() {
             phone::refresh_storages,
             phone::list_folder,
             phone::download,
+            phone::delete_objects,
             phone::cancel_download,
             settings::bootstrap,
             settings::update_settings,

@@ -300,6 +300,15 @@ impl MtpDevice {
         Ok(out)
     }
 
+    /// Delete a file or folder. Android deletes a folder's contents with
+    /// it; devices that refuse (e.g. PartialDeletion) return the error, and
+    /// the caller can empty the folder first and try again.
+    pub fn delete(&mut self, handle: u32) -> Result<()> {
+        // The second parameter is a format filter; 0 means "any".
+        let reply = self.transaction(op::DELETE_OBJECT, &[handle, 0])?;
+        check(op::DELETE_OBJECT, &reply)
+    }
+
     /// Download an object into `out`.
     ///
     /// `progress` gets the bytes written so far and returns `false` to

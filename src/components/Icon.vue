@@ -19,6 +19,7 @@ const PATHS: Record<string, string> = {
   back: "M15 18l-6-6 6-6",
   refresh: "M20 4v5h-5M18.9 15a7 7 0 1 1-1.4-7.5L20 9",
   download: "M12 4v10M8 10l4 4 4-4M5 18h14",
+  trash: "M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3",
   phone: "M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 18h2",
 };
 
