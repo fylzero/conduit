@@ -1,7 +1,7 @@
-//! Tauri commands wrapping mtp-core. MTP is blocking and allows one
-//! operation at a time, so every command takes the device lock on a
-//! blocking thread. A USB watcher tells the page when a phone is plugged in
-//! or the connected one goes away.
+//! Tauri commands for the connected phone, over USB (MTP) or WiFi (ADB,
+//! see wifi.rs). Both are blocking and do one thing at a time, so every
+//! command takes the device lock on a blocking thread. A USB watcher tells
+//! the page when a phone is plugged in or the connected one goes away.
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -10,18 +10,23 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use mtp_core::{DeviceId, MtpDevice, UsbEvent};
+use mtp_core::{DeviceId, UsbEvent};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::adb::{AdbDevice, ConnectError};
+use crate::device::{is_lost, DevError, Device};
 use crate::settings::{self, SettingsState};
+use crate::wifi::Wifi;
 
 #[derive(Default, Clone)]
 pub struct Phone {
-    device: Arc<Mutex<Option<MtpDevice>>>,
+    device: Arc<Mutex<Option<Device>>>,
     /// USB id of the connected phone, so an unplug can be matched to it.
     /// Kept outside `device` so the watcher can read it during a download.
     connected_id: Arc<Mutex<Option<DeviceId>>>,
+    /// Bonjour name of the phone connected over WiFi, likewise.
+    wifi_name: Arc<Mutex<Option<String>>>,
     pub(crate) cancel: Arc<AtomicBool>,
     /// Bumped on every plug-in, so only the last of a burst is acted on.
     plug_generation: Arc<AtomicU64>,
@@ -45,6 +50,34 @@ impl Phone {
     fn connected(&self) -> Option<DeviceId> {
         self.connected_id.lock().ok().and_then(|g| *g)
     }
+
+    fn set_wifi(&self, name: Option<String>) {
+        if let Ok(mut guard) = self.wifi_name.lock() {
+            *guard = name;
+        }
+    }
+
+    pub fn wifi_name(&self) -> Option<String> {
+        self.wifi_name.lock().ok().and_then(|g| g.clone())
+    }
+
+    /// Whether a phone is open, by cable or WiFi.
+    pub fn is_connected(&self) -> bool {
+        self.connected().is_some() || self.wifi_name().is_some()
+    }
+
+    /// Forget the open phone. A download may hold the lock until its
+    /// transfer fails, so the session is dropped off this thread.
+    pub fn drop_device(&self) {
+        self.set_connected(None);
+        self.set_wifi(None);
+        let device = self.device.clone();
+        std::thread::spawn(move || {
+            if let Ok(mut guard) = device.lock() {
+                *guard = None;
+            }
+        });
+    }
 }
 
 /// Watch USB on a background thread for the life of the app.
@@ -60,15 +93,7 @@ pub fn watch(app: AppHandle, phone: Phone) {
         for event in events {
             match event {
                 UsbEvent::Disconnected(id) if phone.connected() == Some(id) => {
-                    phone.set_connected(None);
-                    // A download may hold the lock until its transfer fails,
-                    // so drop the session off this thread.
-                    let device = phone.device.clone();
-                    std::thread::spawn(move || {
-                        if let Ok(mut guard) = device.lock() {
-                            *guard = None;
-                        }
-                    });
+                    phone.drop_device();
                     let _ = app.emit(PHONE_DISCONNECTED, ());
                 }
                 UsbEvent::Disconnected(_) => {}
@@ -83,6 +108,17 @@ pub fn watch(app: AppHandle, phone: Phone) {
                         }
                         // Only tell the page about phones, not every mouse or drive.
                         if mtp_core::list_devices().is_ok_and(|found| !found.is_empty()) {
+                            // On WiFi, switch to the cable, unless files are
+                            // moving over WiFi right now.
+                            if phone.wifi_name().is_some() {
+                                let Ok(mut guard) = phone.device.try_lock() else {
+                                    return;
+                                };
+                                *guard = None;
+                                drop(guard);
+                                phone.set_wifi(None);
+                                let _ = app.emit(PHONE_DISCONNECTED, ());
+                            }
                             if crate::background::enabled(&app) {
                                 crate::background::show_main(&app);
                             }
@@ -100,6 +136,8 @@ pub fn watch(app: AppHandle, phone: Phone) {
 pub struct DeviceSummary {
     name: String,
     storages: Vec<StorageSummary>,
+    /// Connected over WiFi rather than USB.
+    wifi: bool,
 }
 
 #[derive(Serialize)]
@@ -163,7 +201,7 @@ enum Job {
 /// Run `f` with the open device on a blocking thread.
 pub(crate) async fn with_device<T: Send + 'static>(
     phone: &Phone,
-    f: impl FnOnce(&mut MtpDevice) -> Result<T, String> + Send + 'static,
+    f: impl FnOnce(&mut Device) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     let device = phone.device.clone();
     let phone = phone.clone();
@@ -173,12 +211,14 @@ pub(crate) async fn with_device<T: Send + 'static>(
             .map_err(|_| "device lock poisoned".to_string())?;
         let dev = guard.as_mut().ok_or("No phone connected.")?;
         let result = f(dev);
-        // A USB-level failure usually means the cable came out; drop the
-        // device so the next connect starts fresh.
+        // A USB-level failure usually means the cable came out, and a
+        // network one that the phone left; drop the device so the next
+        // connect starts fresh.
         if let Err(e) = &result {
-            if e.starts_with("USB") || e.contains("timed out") {
+            if is_lost(e) {
                 *guard = None;
                 phone.set_connected(None);
+                phone.set_wifi(None);
             }
         }
         result
@@ -187,64 +227,94 @@ pub(crate) async fn with_device<T: Send + 'static>(
     .map_err(|e| e.to_string())?
 }
 
+const NO_PHONE: &str =
+    "No phone found. Plug it in, unlock it, and set USB mode to \"Transferring files\".";
+
+/// Open the phone: one on a USB cable if there is one, otherwise, with
+/// Connect over WiFi on, a paired phone on the network.
 #[tauri::command]
-pub async fn connect(phone: State<'_, Phone>) -> Result<DeviceSummary, String> {
+pub async fn connect(app: AppHandle, phone: State<'_, Phone>) -> Result<DeviceSummary, String> {
     let device = phone.device.clone();
     let phone = phone.inner().clone();
+    let wifi = app.state::<Wifi>().inner().clone();
+    let wifi_on = Wifi::enabled(&app);
     tauri::async_runtime::spawn_blocking(move || {
         let mut guard = device
             .lock()
             .map_err(|_| "device lock poisoned".to_string())?;
         *guard = None; // close any previous session first
         phone.set_connected(None);
+        phone.set_wifi(None);
 
         let found = mtp_core::list_devices().map_err(|e| e.to_string())?;
-        let info = found.first().ok_or(
-            "No phone found. Plug it in, unlock it, and set USB mode to \"Transferring files\".",
-        )?;
-        let mut dev = info.open().map_err(|e| e.to_string())?;
-        let device_info = dev.device_info().map_err(|e| e.to_string())?;
-        dev.open_session().map_err(|e| e.to_string())?;
-        let storages = storage_summaries(&mut dev)?;
+        if let Some(info) = found.first() {
+            let mut dev = info.open().map_err(|e| e.to_string())?;
+            let device_info = dev.device_info().map_err(|e| e.to_string())?;
+            dev.open_session().map_err(|e| e.to_string())?;
+            let mut dev = Device::Usb(dev);
+            let storages = storage_summaries(&mut dev)?;
+            let name = if device_info.model.is_empty() {
+                info.name()
+            } else {
+                format!(
+                    "{} {}",
+                    capitalize(&device_info.manufacturer),
+                    device_info.model
+                )
+            };
+            *guard = Some(dev);
+            phone.set_connected(Some(info.id()));
+            return Ok(DeviceSummary {
+                name,
+                storages,
+                wifi: false,
+            });
+        }
 
-        let name = if device_info.model.is_empty() {
-            info.name()
-        } else {
-            format!(
-                "{} {}",
-                capitalize(&device_info.manufacturer),
-                device_info.model
-            )
-        };
-        *guard = Some(dev);
-        phone.set_connected(Some(info.id()));
-        Ok(DeviceSummary { name, storages })
+        if !wifi_on {
+            return Err(NO_PHONE.into());
+        }
+        let identity = wifi.identity(&app)?;
+        let mut problem = None;
+        for found in wifi.candidates() {
+            match AdbDevice::connect(&found.host, found.port, identity.clone()) {
+                Ok(adb) => {
+                    let name = adb.name.clone();
+                    let mut dev = Device::Wifi(Box::new(adb));
+                    let storages = storage_summaries(&mut dev)?;
+                    *guard = Some(dev);
+                    phone.set_wifi(Some(found.fullname));
+                    return Ok(DeviceSummary {
+                        name,
+                        storages,
+                        wifi: true,
+                    });
+                }
+                // Someone else's phone, or one paired with another Mac.
+                Err(ConnectError::NotPaired) => wifi.reject(&found.fullname),
+                Err(ConnectError::Other(m)) => problem = Some(m),
+            }
+        }
+        Err(problem.unwrap_or_else(|| {
+            "No phone found. Plug it in, or turn on Wireless debugging on a paired phone.".into()
+        }))
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-/// The name shown for a storage, and the one offload folders refer to.
-pub(crate) fn storage_label(info: &mtp_core::StorageInfo) -> String {
-    if info.volume_label.is_empty() {
-        info.description.clone()
-    } else {
-        info.volume_label.clone()
-    }
-}
-
-fn storage_summaries(dev: &mut MtpDevice) -> Result<Vec<StorageSummary>, String> {
+fn storage_summaries(dev: &mut Device) -> Result<Vec<StorageSummary>, String> {
     Ok(dev
         .storages()
         .map_err(|e| e.to_string())?
         .into_iter()
         .map(|s| StorageSummary {
             id: s.id,
-            label: storage_label(&s.info),
-            free_bytes: s.info.free_space_bytes,
-            capacity_bytes: s.info.max_capacity,
-            read_only: s.info.is_read_only(),
-            removable: s.info.is_removable(),
+            label: s.label,
+            free_bytes: s.free_bytes,
+            capacity_bytes: s.capacity_bytes,
+            read_only: s.read_only,
+            removable: s.removable,
         })
         .collect())
 }
@@ -260,6 +330,7 @@ pub async fn refresh_storages(phone: State<'_, Phone>) -> Result<Vec<StorageSumm
 pub async fn disconnect(phone: State<'_, Phone>) -> Result<(), String> {
     let device = phone.device.clone();
     phone.set_connected(None);
+    phone.set_wifi(None);
     tauri::async_runtime::spawn_blocking(move || {
         if let Ok(mut guard) = device.lock() {
             *guard = None;
@@ -282,10 +353,10 @@ pub async fn list_folder(
             .into_iter()
             .map(|o| Entry {
                 handle: o.handle,
-                is_folder: o.info.is_folder(),
-                name: o.info.filename,
-                size: o.info.size,
-                modified: o.info.date_modified,
+                is_folder: o.is_folder,
+                name: o.name,
+                size: o.size,
+                modified: o.modified,
             })
             .collect();
         entries.sort_by(|a, b| {
@@ -413,16 +484,18 @@ pub async fn download(
                         }
                         !cancelled()
                     });
-                    let result = result
-                        .and_then(|_| std::io::Write::flush(&mut out).map_err(mtp_core::Error::Io));
+                    let result = result.and_then(|_| {
+                        std::io::Write::flush(&mut out)
+                            .map_err(|e| DevError::Failed(format!("could not write file: {e}")))
+                    });
                     drop(out);
                     if let Err(e) = result {
                         let _ = std::fs::remove_file(&dest); // no half-written files
                         return Err(match e {
-                            mtp_core::Error::Cancelled if index > 0 => {
+                            DevError::Cancelled if index > 0 => {
                                 format!("Download cancelled after {index} of {count} files.")
                             }
-                            mtp_core::Error::Cancelled => "Download cancelled.".to_string(),
+                            DevError::Cancelled => "Download cancelled.".to_string(),
                             other => format!("{name}: {other}"),
                         });
                     }
@@ -440,7 +513,7 @@ pub async fn download(
 /// under `dest`. `progress` hears the folder being read and how many files
 /// were found so far, and returns `false` to cancel.
 fn scan(
-    dev: &mut MtpDevice,
+    dev: &mut Device,
     storage_id: u32,
     folder: u32,
     dest: &Path,
@@ -462,16 +535,16 @@ fn scan(
         .list(storage_id, Some(folder))
         .map_err(|e| e.to_string())?
     {
-        let path = dest.join(safe_name(&child.info.filename));
-        if child.info.is_folder() {
+        let path = dest.join(safe_name(&child.name));
+        if child.is_folder {
             jobs.push(Job::Folder(path.clone()));
             scan(dev, storage_id, child.handle, &path, jobs, progress)?;
         } else {
             jobs.push(Job::File {
                 handle: child.handle,
-                size: child.info.size,
+                size: child.size,
                 dest: path,
-                name: child.info.filename,
+                name: child.name,
             });
         }
     }
@@ -495,40 +568,18 @@ pub async fn delete_objects(
 ) -> Result<(), String> {
     with_device(&phone, move |dev| {
         for (n, item) in items.iter().enumerate() {
-            delete_one(dev, storage_id, item.handle, item.is_folder).map_err(|e| {
-                if n == 0 {
-                    format!("Could not delete: {e}")
-                } else {
-                    format!("Deleted {n} of {}, then: {e}", items.len())
-                }
-            })?;
+            dev.delete(storage_id, item.handle, item.is_folder)
+                .map_err(|e| {
+                    if n == 0 {
+                        format!("Could not delete: {e}")
+                    } else {
+                        format!("Deleted {n} of {}, then: {e}", items.len())
+                    }
+                })?;
         }
         Ok(())
     })
     .await
-}
-
-/// Android deletes a folder with its contents in one go. If a device
-/// refuses, empty the folder first and try once more.
-fn delete_one(
-    dev: &mut MtpDevice,
-    storage_id: u32,
-    handle: u32,
-    is_folder: bool,
-) -> Result<(), String> {
-    match dev.delete(handle) {
-        Ok(()) => Ok(()),
-        Err(mtp_core::Error::Response { .. }) if is_folder => {
-            for child in dev
-                .list(storage_id, Some(handle))
-                .map_err(|e| e.to_string())?
-            {
-                delete_one(dev, storage_id, child.handle, child.info.is_folder())?;
-            }
-            dev.delete(handle).map_err(|e| e.to_string())
-        }
-        Err(e) => Err(e.to_string()),
-    }
 }
 
 #[tauri::command]
@@ -564,7 +615,7 @@ pub(crate) fn unique_path(dir: &Path, name: &str, is_folder: bool) -> PathBuf {
         .unwrap()
 }
 
-fn capitalize(s: &str) -> String {
+pub(crate) fn capitalize(s: &str) -> String {
     let mut c = s.chars();
     match c.next() {
         Some(f) => f.to_uppercase().chain(c).collect(),

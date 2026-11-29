@@ -1,8 +1,11 @@
+mod adb;
 mod background;
+mod device;
 mod menu;
 mod offload;
 mod phone;
 mod settings;
+mod wifi;
 
 use tauri::Manager;
 
@@ -19,12 +22,14 @@ pub fn run() {
         .manage(phone::Phone::default())
         .manage(settings::SettingsState::default())
         .manage(offload::OffloadState::default())
+        .manage(wifi::Wifi::default())
         .setup(|app| {
             let loaded = settings::load(app.handle());
             *app.state::<settings::SettingsState>().0.lock().unwrap() = loaded.clone();
             if let Err(e) = background::apply(app.handle(), &loaded) {
                 eprintln!("{e}");
             }
+            wifi::apply(app.handle(), &loaded);
             // The window starts hidden (tauri.conf.json). Show it, unless the
             // login item started Conduit to wait in the menu bar.
             let at_login = std::env::args().any(|a| a == background::HIDDEN_ARG);
@@ -48,6 +53,9 @@ pub fn run() {
             offload::run_offload,
             offload::discard_offload,
             phone::cancel_download,
+            wifi::wifi_pair_qr,
+            wifi::wifi_pair_code,
+            wifi::wifi_pair_cancel,
             settings::bootstrap,
             settings::update_settings,
             settings::settings_json,

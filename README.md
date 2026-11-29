@@ -24,6 +24,7 @@ It's a sibling of [Lockshot](https://github.com/fylzero/lockshot), [Shipyard](ht
 
 - **Plug in and go**: Conduit notices when you plug a phone in or unplug it. If the phone is locked or set to charging only, it shows how to allow file access and opens the files as soon as you do. If another app is holding the phone, it says which and keeps trying until it's free.
 - **Open automatically when phone is connected**: Optionally start at login and open whenever you plug in a phone, like Android File Transfer did.
+- **Connect over WiFi**: Optionally open a paired phone with no cable, through Android's Wireless debugging (Android 11 and later). Pair once by scanning a QR code; after that the phone opens whenever Wireless debugging is on and it's on the same network. Browsing, downloads, delete and Offload all work the same as over USB.
 - **Browse like Finder**: Breadcrumbs, Finder-style selection (⌘-click, Shift-click, ⌘A), keyboard shortcuts, and a resizable sidebar showing each storage's usage, including SD cards.
 - **Download files and folders**: Folders come down with everything in them, in the same structure. Large files work, including videos over 4 GB.
 - **Offload**: Mark folders like DCIM/Camera, then one click moves every file in them to your Mac, in the same folders as on the phone, and clears them off the phone. It shows what will move and checks there's room first, and each file is only removed from the phone after its copy is checked.
@@ -47,13 +48,25 @@ Conduit doesn't update itself yet, so `brew upgrade` keeps a Homebrew install cu
 
 On the phone, unlock it and set its USB mode to **Transferring files** (swipe down from the top and tap the USB notification). If Android File Transfer is installed, quit it, or turn off its helper in *System Settings › General › Login Items*, so it doesn't grab the phone first.
 
+### Connecting over WiFi
+
+Connect over WiFi is off by default and needs Developer options on the phone:
+
+1. On the phone, open *Settings › About phone* (under *Software information* on Samsung) and tap **Build number** seven times to turn on Developer options.
+2. In *Settings › Developer options*, turn on **Wireless debugging**. The phone and the Mac need to be on the same WiFi network.
+3. In Conduit, open *Settings › General*, turn on **Connect over WiFi** and click **Pair…**. On the phone, tap **Pair device with QR code** and scan the code Conduit shows, or use **Pair device with pairing code** and type the six digits.
+
+That's needed once per phone. After that Conduit opens the phone whenever Wireless debugging is on, and switches to USB when you plug in a cable. Android turns Wireless debugging off when the phone changes networks, and often after a restart, so turn it back on when that happens; a Quick Settings tile for it helps. The first time, macOS asks to let Conduit find devices on your local network.
+
+Conduit talks ADB to the phone directly, with its own key, so nothing else needs installing.
+
 ## Development
 
 Conduit is built with [Tauri](https://v2.tauri.app/): a Vue.js frontend with a Rust native backend. To build and run from source, you'll need **Bun**, **Rust**, and the **Xcode Command Line Tools**.
 
 ```
 mtp-core/    Rust library: USB + MTP protocol, no UI dependencies
-src-tauri/   Tauri app shell (Rust), depends on mtp-core
+src-tauri/   Tauri app shell (Rust), depends on mtp-core; WiFi (ADB) in adb.rs and wifi.rs
 src/         Vue frontend
 ```
 

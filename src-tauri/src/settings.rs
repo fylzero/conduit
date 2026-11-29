@@ -42,6 +42,8 @@ pub struct Settings {
     pub offload_folders: Vec<OffloadFolder>,
     /// Start at login and open automatically when phone is connected.
     pub open_on_plug_in: bool,
+    /// Also find paired phones on the WiFi network (wireless debugging).
+    pub connect_over_wifi: bool,
 }
 
 impl Default for Settings {
@@ -53,6 +55,7 @@ impl Default for Settings {
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
             offload_folders: Vec::new(),
             open_on_plug_in: false,
+            connect_over_wifi: false,
         }
     }
 }
@@ -214,6 +217,7 @@ pub fn update_settings(
     save(&app, &settings)?;
     *state.0.lock().unwrap() = settings.clone();
     crate::background::apply(&app, &settings)?;
+    crate::wifi::apply(&app, &settings);
     Ok(settings)
 }
 
@@ -235,6 +239,7 @@ pub fn apply_settings_json(
     save(&app, &next)?;
     *state.0.lock().unwrap() = next.clone();
     crate::background::apply(&app, &next)?;
+    crate::wifi::apply(&app, &next);
     Ok(next)
 }
 

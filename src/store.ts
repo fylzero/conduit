@@ -55,6 +55,20 @@ export function dismissToast() {
   toast.value = null;
 }
 
+/* ---- Connect over WiFi ---- */
+
+/** The pairing dialog, opened from Settings or the waiting screen. */
+export const pairingOpen = ref(false);
+
+/** Turn Connect over WiFi on (if needed) and show the pairing dialog. */
+export function startWifiPairing() {
+  if (settings.value && !settings.value.connectOverWifi) {
+    settings.value.connectOverWifi = true;
+    saveSettingsSoon();
+  }
+  pairingOpen.value = true;
+}
+
 /* ---- Offload folders ---- */
 
 export function isOffloadFolder(storage: string, path: string) {

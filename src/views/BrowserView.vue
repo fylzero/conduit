@@ -14,7 +14,14 @@ import TransferPanel, { type TransferView } from "../components/TransferPanel.vu
 import * as api from "../api";
 import type { DeviceSummary, Entry, OffloadPlan, StorageSummary } from "../api";
 import { formatDate, formatSize } from "../format";
-import { isOffloadFolder, saveSettingsSoon, settings, showToast, toggleOffloadFolders } from "../store";
+import {
+  isOffloadFolder,
+  saveSettingsSoon,
+  settings,
+  showToast,
+  startWifiPairing,
+  toggleOffloadFolders,
+} from "../store";
 
 const props = defineProps<{ active: boolean }>();
 
@@ -83,11 +90,16 @@ function lost() {
   status.value = "waiting";
 }
 
+let pollTick = 0;
+
 /**
  * Runs every two seconds: shows a locked phone's storage once it's
- * unlocked, and retries while another app holds the phone.
+ * unlocked, retries while another app holds the phone, and, with Connect
+ * over WiFi on, looks again now and then for a paired phone that's around
+ * but wasn't announced (say, after a brief WiFi drop).
  */
 async function poll() {
+  pollTick++;
   if (status.value === "ready" && device.value && !device.value.storages.length) {
     try {
       const storages = await api.refreshStorages();
@@ -99,6 +111,8 @@ async function poll() {
       /* an unplug is reported separately */
     }
   } else if (busy.value) {
+    await connect({ quiet: true });
+  } else if (status.value === "waiting" && settings.value?.connectOverWifi && pollTick % 3 === 0) {
     await connect({ quiet: true });
   }
 }
@@ -121,7 +135,7 @@ async function load() {
   } catch (e) {
     allEntries.value = [];
     listError.value = String(e);
-    if (/No phone connected|USB|timed out/.test(listError.value)) lost();
+    if (/No phone connected|USB|timed out|lost the WiFi connection/.test(listError.value)) lost();
   } finally {
     loading.value = false;
   }
@@ -561,11 +575,22 @@ function usedPct(s: StorageSummary) {
     <template v-else-if="status === 'waiting'">
       <Icon name="phone" class="connect-icon" />
       <h1>Connect your Android phone</h1>
-      <p class="message">Plug it in with a USB cable. Conduit opens it as soon as it shows up.</p>
+      <p v-if="settings?.connectOverWifi" class="message">
+        Plug it in with a USB cable, or turn on <b>Wireless debugging</b> on a paired phone on this WiFi network.
+        Conduit opens it as soon as it shows up.
+      </p>
+      <p v-else class="message">Plug it in with a USB cable. Conduit opens it as soon as it shows up.</p>
       <ul class="tips">
         <li>Unlock the phone and set USB mode to <b>Transferring files</b>.</li>
         <li>Quit Android File Transfer, Photos and Image Capture if they are open.</li>
+        <li v-if="settings?.connectOverWifi">
+          Over WiFi: Wireless debugging is in <b>Settings › Developer options</b>, and turns itself off when the phone
+          changes networks.
+        </li>
       </ul>
+      <button class="ghost" @click="startWifiPairing">
+        <Icon name="wifi" /> {{ settings?.connectOverWifi ? "Pair a phone over WiFi…" : "Connect over WiFi instead…" }}
+      </button>
     </template>
     <template v-else>
       <Icon name="phone" class="connect-icon" />
@@ -591,7 +616,10 @@ function usedPct(s: StorageSummary) {
         @pointercancel="endResize"
         @dblclick="saveSidebarWidth(SIDEBAR_DEFAULT)"
       />
-      <div class="device">{{ device?.name }}</div>
+      <div class="device">
+        <span class="ellipsis" :title="device?.name">{{ device?.name }}</span>
+        <span v-if="device?.wifi" class="device-via" title="Connected over WiFi"><Icon name="wifi" /> WiFi</span>
+      </div>
       <button
         v-for="s in device?.storages"
         :key="s.id"

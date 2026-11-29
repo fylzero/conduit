@@ -4,10 +4,11 @@ import { useRoute, useRouter } from "vue-router";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import TitleBar from "./components/TitleBar.vue";
+import WifiPairing from "./components/WifiPairing.vue";
 import { trackTabs, useTabs } from "./tabs";
 import BrowserView from "./views/BrowserView.vue";
 import { errorMessage } from "./api";
-import { dismissToast, loadSettings, settings, showToast, toast } from "./store";
+import { dismissToast, loadSettings, pairingOpen, settings, showToast, toast } from "./store";
 
 const route = useRoute();
 const router = useRouter();
@@ -60,6 +61,8 @@ onBeforeUnmount(() => {
       <BrowserView v-show="route.name === 'browser'" :active="route.name === 'browser'" />
       <RouterView v-if="settings && route.name !== 'browser'" />
     </main>
+
+    <WifiPairing v-if="pairingOpen" @close="pairingOpen = false" />
 
     <div class="toast-layer" aria-live="polite">
       <Transition name="toast">

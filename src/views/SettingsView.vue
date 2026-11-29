@@ -8,7 +8,7 @@ import Icon from "../components/Icon.vue";
 import JsonEditor from "../components/JsonEditor.vue";
 import * as api from "../api";
 import { errorMessage } from "../api";
-import { env, saveSettingsSoon, settings, showToast } from "../store";
+import { env, pairingOpen, saveSettingsSoon, settings, showToast } from "../store";
 import { THEME_OPTIONS } from "../theme";
 
 const SECTIONS = [
@@ -236,6 +236,28 @@ function onJsonKeydown(event: KeyboardEvent) {
                 Turn off <b>Android File Transfer Agent</b> in Login Items, or uninstall Android File Transfer.
               </div>
               <button @click="openLoginItems">Open Login Items</button>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-label">
+              Connect over WiFi
+              <small>
+                Also open a paired phone on this WiFi network, through Android's Wireless debugging (Android 11 and
+                later). Needs Developer options on the phone. USB is used whenever a cable is plugged in.
+              </small>
+            </div>
+            <label class="switch">
+              <input v-model="settings.connectOverWifi" type="checkbox" @change="saveSettingsSoon" />
+              <span />
+            </label>
+          </div>
+          <div v-if="settings.connectOverWifi" class="row">
+            <div class="row-label">
+              Pair a phone
+              <small>Once per phone. Afterwards it opens whenever Wireless debugging is on.</small>
+            </div>
+            <div class="row-control">
+              <button @click="pairingOpen = true"><Icon name="wifi" /> Pair…</button>
             </div>
           </div>
           <div class="row">

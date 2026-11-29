@@ -14,6 +14,8 @@ export interface StorageSummary {
 export interface DeviceSummary {
   name: string;
   storages: StorageSummary[];
+  /** Connected over WiFi (wireless debugging) rather than USB. */
+  wifi: boolean;
 }
 
 export interface Entry {
@@ -79,6 +81,8 @@ export interface Settings {
   offloadFolders: OffloadFolder[];
   /** Start at login and open automatically when phone is connected. */
   openOnPlugIn: boolean;
+  /** Also find paired phones on the WiFi network (wireless debugging). */
+  connectOverWifi: boolean;
 }
 
 export interface OffloadFolderPlan extends OffloadFolder {
@@ -143,6 +147,16 @@ export const exportSettingsJson = (path: string) => invoke<void>("export_setting
 /** Whether Android File Transfer's plug-in helper is installed. */
 export const androidFileTransferAgent = () => invoke<boolean>("android_file_transfer_agent");
 export const ensureSettingsFile = () => invoke<string>("ensure_settings_file");
+
+/* ---- Connect over WiFi ---- */
+
+/** Start QR pairing; returns the code as SVG. The result comes as onWifiPaired. */
+export const wifiPairQr = () => invoke<string>("wifi_pair_qr");
+/** Pair with the six digits from the phone's "Pair device with pairing code" screen. */
+export const wifiPairCode = (code: string) => invoke<void>("wifi_pair_code", { code });
+export const wifiPairCancel = () => invoke<void>("wifi_pair_cancel");
+export const onWifiPaired = (cb: (r: { ok: boolean; message: string }) => void): Promise<UnlistenFn> =>
+  listen<{ ok: boolean; message: string }>("wifi-paired", (e) => cb(e.payload));
 
 /** Tauri rejects with a plain string; anything else gets its message. */
 export function errorMessage(err: unknown): string {

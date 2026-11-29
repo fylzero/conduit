@@ -21,11 +21,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 
-use mtp_core::MtpDevice;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
-use crate::phone::{safe_name, storage_label, unique_path, with_device, Phone};
+use crate::device::{is_lost, DevError, Device};
+use crate::phone::{safe_name, unique_path, with_device, Phone};
 use crate::settings::{self, SettingsState};
 
 /// Keep this much free on the Mac beyond the files themselves.
@@ -153,7 +153,7 @@ pub async fn plan_offload(
             .storages()
             .map_err(|e| e.to_string())?
             .into_iter()
-            .map(|s| (s.id, storage_label(&s.info)))
+            .map(|s| (s.id, s.label))
             .collect();
 
         let mut files = Vec::new();
@@ -339,7 +339,7 @@ pub async fn run_offload(
             }
 
             // 2. Only now remove it from the phone.
-            match dev.delete(file.handle) {
+            match dev.delete(0, file.handle, false) {
                 Ok(()) => {
                     deleted += 1;
                     result.moved += 1;
@@ -381,14 +381,11 @@ pub fn discard_offload(state: State<'_, OffloadState>) {
 }
 
 /// Find a folder by its path from the top of a storage.
-fn find_folder(dev: &mut MtpDevice, storage_id: u32, path: &str) -> Result<Option<u32>, String> {
+fn find_folder(dev: &mut Device, storage_id: u32, path: &str) -> Result<Option<u32>, String> {
     let mut parent = None;
     for part in path.split('/') {
         let entries = dev.list(storage_id, parent).map_err(|e| e.to_string())?;
-        match entries
-            .into_iter()
-            .find(|o| o.info.is_folder() && o.info.filename == part)
-        {
+        match entries.into_iter().find(|o| o.is_folder && o.name == part) {
             Some(folder) => parent = Some(folder.handle),
             None => return Ok(None),
         }
@@ -399,7 +396,7 @@ fn find_folder(dev: &mut MtpDevice, storage_id: u32, path: &str) -> Result<Optio
 /// Errors that mean the phone or cable went away, as opposed to one file
 /// the phone won't hand over.
 fn is_fatal(error: &str) -> bool {
-    error.starts_with("USB") || error.contains("timed out") || error.contains("No phone connected")
+    is_lost(error)
 }
 
 /// Every file under a folder, at any depth, leaving out hidden files and
@@ -407,7 +404,7 @@ fn is_fatal(error: &str) -> bool {
 /// inside another) is only planned once.
 #[allow(clippy::too_many_arguments)]
 fn collect(
-    dev: &mut MtpDevice,
+    dev: &mut Device,
     storage_id: u32,
     folder: u32,
     phone_path: &str,
@@ -424,12 +421,12 @@ fn collect(
         .list(storage_id, Some(folder))
         .map_err(|e| e.to_string())?
     {
-        if child.info.filename.starts_with('.') {
+        if child.name.starts_with('.') {
             *hidden += 1;
             continue;
         }
-        let child_path = format!("{phone_path}/{}", child.info.filename);
-        if child.info.is_folder() {
+        let child_path = format!("{phone_path}/{}", child.name);
+        if child.is_folder {
             collect(
                 dev,
                 storage_id,
@@ -445,8 +442,8 @@ fn collect(
             let dest = mac_path(dest_root, &child_path);
             files.push(PlannedFile {
                 handle: child.handle,
-                size: child.info.size,
-                already_on_mac: same_size(&dest, child.info.size),
+                size: child.size,
+                already_on_mac: same_size(&dest, child.size),
                 dest,
                 phone_path: child_path,
             });
@@ -469,7 +466,7 @@ fn same_size(path: &Path, size: u64) -> bool {
 /// Download to a hidden temporary file beside `target`, check its size,
 /// then rename it into place, so a half-copied file never looks finished.
 fn copy_file(
-    dev: &mut MtpDevice,
+    dev: &mut Device,
     handle: u32,
     size: u64,
     target: &Path,
@@ -487,7 +484,7 @@ fn copy_file(
         let mut out = BufWriter::with_capacity(1 << 20, file);
         dev.download(handle, size, &mut out, progress)
             .map_err(|e| match e {
-                mtp_core::Error::Cancelled => "cancelled".to_string(),
+                DevError::Cancelled => "cancelled".to_string(),
                 other => other.to_string(),
             })?;
         out.flush()

@@ -7,6 +7,14 @@ export interface ChangelogRelease {
 /* Newest first. Add an entry with every version bump. */
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "0.2.0",
+    date: "Unreleased",
+    notes: [
+      "Connect over WiFi (Settings → General): open your phone without a cable, through Android's Wireless debugging (Android 11 and later, with Developer options on). Click Pair… and scan the QR code with the phone's Pair device with QR code, or type its six-digit pairing code. After that, the phone opens whenever Wireless debugging is on and it's on the same network, with a WiFi badge beside its name. Browsing, downloads, delete and Offload work the same as over USB, and plugging in a cable switches to USB.",
+      "The waiting screen has a Connect over WiFi instead… button to set it up.",
+    ],
+  },
+  {
     version: "0.1.0",
     date: "November 29, 2026",
     notes: [
