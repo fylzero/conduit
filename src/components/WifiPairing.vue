@@ -88,7 +88,10 @@ onUnmounted(() => {
         On the phone, open <b>Settings › Developer options</b>. Not there? In <b>Settings › About phone</b>
         (under <b>Software information</b> on Samsung), tap <b>Build number</b> seven times.
       </li>
-      <li>Turn on <b>Wireless debugging</b>, on the same WiFi network as this Mac.</li>
+      <li>
+        Turn on <b>Wireless debugging</b>, on the same WiFi network as this Mac. If its Pair options are greyed out,
+        turn it off and back on.
+      </li>
       <li v-if="mode === 'qr'">Tap <b>Pair device with QR code</b> and scan this:</li>
       <li v-else>Tap <b>Pair device with pairing code</b> and type the six digits here:</li>
     </ol>

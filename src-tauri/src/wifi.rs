@@ -11,7 +11,7 @@
 //! the Android SDK's ~/.android/adbkey.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -21,18 +21,18 @@ use libadb::pairing::{pair, PairingError};
 use libadb::transport::runtime::{Runtime, Tokio};
 use libadb::transport::tls::MaybeTls;
 use libadb::{TlsClientConfig, TlsIdentity};
-use mdns_sd::{ServiceDaemon, ServiceEvent};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::adb::Identity;
+use crate::bonjour::{self, Event};
 use crate::phone::{Phone, PHONE_CONNECTED, PHONE_DISCONNECTED};
 use crate::settings::{Settings, SettingsState};
 
 /// Advertised by a phone while Wireless debugging is on.
-const CONNECT_SERVICE: &str = "_adb-tls-connect._tcp.local.";
+const CONNECT_SERVICE: &str = "_adb-tls-connect._tcp";
 /// Advertised while its pairing screen is open.
-const PAIRING_SERVICE: &str = "_adb-tls-pairing._tcp.local.";
+const PAIRING_SERVICE: &str = "_adb-tls-pairing._tcp";
 /// Emitted when QR pairing finishes, well or badly.
 const PAIRED: &str = "wifi-paired";
 /// How long the QR code stays good.
@@ -54,8 +54,8 @@ pub struct Wifi(Arc<Inner>);
 
 #[derive(Default)]
 struct Inner {
-    daemon: Mutex<Option<ServiceDaemon>>,
-    browsing: AtomicBool,
+    /// The browse for paired phones while Connect over WiFi is on.
+    browse: Mutex<Option<bonjour::Browse>>,
     phones: Mutex<HashMap<String, Found>>,
     /// Phones that refused this Mac's key, skipped until they re-advertise
     /// or a pairing succeeds.
@@ -66,17 +66,6 @@ struct Inner {
 }
 
 impl Wifi {
-    fn daemon(&self) -> Result<ServiceDaemon, String> {
-        let mut guard = self.0.daemon.lock().unwrap();
-        if guard.is_none() {
-            *guard = Some(
-                ServiceDaemon::new()
-                    .map_err(|e| format!("Could not look for phones on the network: {e}"))?,
-            );
-        }
-        Ok(guard.clone().unwrap())
-    }
-
     /// This Mac's key, made on first use.
     pub fn identity(&self, app: &AppHandle) -> Result<Arc<Identity>, String> {
         let mut guard = self.0.identity.lock().unwrap();
@@ -143,44 +132,39 @@ pub fn apply(app: &AppHandle, settings: &Settings) {
 }
 
 fn start(app: AppHandle, wifi: Wifi) -> Result<(), String> {
-    if wifi.0.browsing.swap(true, Ordering::SeqCst) {
+    let mut browse = wifi.0.browse.lock().unwrap();
+    if browse.is_some() {
         return Ok(());
     }
-    let events = wifi.daemon()?.browse(CONNECT_SERVICE).map_err(|e| {
-        wifi.0.browsing.store(false, Ordering::SeqCst);
-        format!("Could not look for phones on the network: {e}")
-    })?;
+    let (handle, events) = bonjour::browse(CONNECT_SERVICE)
+        .map_err(|e| format!("Could not look for phones on the network: {e}"))?;
+    *browse = Some(handle);
+    drop(browse);
     std::thread::spawn(move || {
         while let Ok(event) = events.recv() {
             let phone = app.state::<Phone>().inner().clone();
             match event {
-                ServiceEvent::ServiceResolved(info) => {
-                    let Some(ip) = info.get_addresses_v4().into_iter().next() else {
-                        continue;
-                    };
-                    let fullname = info.get_fullname().to_string();
+                Event::Resolved { fullname, ip, port } => {
                     wifi.0.rejected.lock().unwrap().remove(&fullname);
                     wifi.0.phones.lock().unwrap().insert(
                         fullname.clone(),
                         Found {
                             fullname,
                             host: ip.to_string(),
-                            port: info.get_port(),
+                            port,
                         },
                     );
                     if !phone.is_connected() {
                         let _ = app.emit(PHONE_CONNECTED, ());
                     }
                 }
-                ServiceEvent::ServiceRemoved(_, fullname) => {
+                Event::Removed { fullname } => {
                     wifi.0.phones.lock().unwrap().remove(&fullname);
                     if phone.wifi_name().as_deref() == Some(fullname.as_str()) {
                         phone.drop_device();
                         let _ = app.emit(PHONE_DISCONNECTED, ());
                     }
                 }
-                ServiceEvent::SearchStopped(_) => break,
-                _ => {}
             }
         }
     });
@@ -188,11 +172,9 @@ fn start(app: AppHandle, wifi: Wifi) -> Result<(), String> {
 }
 
 fn stop(app: &AppHandle, wifi: &Wifi) {
-    if !wifi.0.browsing.swap(false, Ordering::SeqCst) {
+    // Dropping the browse stops it, which ends the thread reading its events.
+    if wifi.0.browse.lock().unwrap().take().is_none() {
         return;
-    }
-    if let Ok(daemon) = wifi.daemon() {
-        let _ = daemon.stop_browse(CONNECT_SERVICE);
     }
     wifi.0.phones.lock().unwrap().clear();
     let phone = app.state::<Phone>().inner().clone();
@@ -279,8 +261,7 @@ pub fn wifi_pair_qr(app: AppHandle, wifi: State<'_, Wifi>) -> Result<String, Str
         .quiet_zone(true)
         .build();
 
-    let daemon = ServiceDaemon::new().map_err(|e| e.to_string())?;
-    let events = daemon.browse(PAIRING_SERVICE).map_err(|e| e.to_string())?;
+    let (browse, events) = bonjour::browse(PAIRING_SERVICE)?;
     let wifi = wifi.inner().clone();
     std::thread::spawn(move || {
         let deadline = Instant::now() + QR_LIFETIME;
@@ -289,16 +270,13 @@ pub fn wifi_pair_qr(app: AppHandle, wifi: State<'_, Wifi>) -> Result<String, Str
             let Ok(event) = events.recv_timeout(Duration::from_millis(500)) else {
                 continue;
             };
-            let ServiceEvent::ServiceResolved(info) = event else {
+            let Event::Resolved { fullname, ip, port } = event else {
                 continue;
             };
-            if !info.get_fullname().starts_with(&prefix) {
+            if !fullname.starts_with(&prefix) {
                 continue;
             }
-            let Some(ip) = info.get_addresses_v4().into_iter().next() else {
-                continue;
-            };
-            let result = pair_with(&identity, &ip.to_string(), info.get_port(), &password);
+            let result = pair_with(&identity, &ip.to_string(), port, &password);
             if result.is_ok() {
                 paired(&app, &wifi);
             }
@@ -311,7 +289,7 @@ pub fn wifi_pair_qr(app: AppHandle, wifi: State<'_, Wifi>) -> Result<String, Str
             );
             break;
         }
-        let _ = daemon.shutdown();
+        drop(browse);
     });
     Ok(svg)
 }
@@ -338,23 +316,20 @@ pub async fn wifi_pair_code(
     let wifi = wifi.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let identity = wifi.identity(&app)?;
-        let daemon = ServiceDaemon::new().map_err(|e| e.to_string())?;
-        let events = daemon.browse(PAIRING_SERVICE).map_err(|e| e.to_string())?;
+        let (browse, events) = bonjour::browse(PAIRING_SERVICE)?;
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut found = None;
         while let Some(left) = deadline.checked_duration_since(Instant::now()) {
             match events.recv_timeout(left) {
-                Ok(ServiceEvent::ServiceResolved(info)) => {
-                    if let Some(ip) = info.get_addresses_v4().into_iter().next() {
-                        found = Some((ip.to_string(), info.get_port()));
-                        break;
-                    }
+                Ok(Event::Resolved { ip, port, .. }) => {
+                    found = Some((ip.to_string(), port));
+                    break;
                 }
                 Ok(_) => {}
                 Err(_) => break,
             }
         }
-        let _ = daemon.shutdown();
+        drop(browse);
         let (host, port) = found.ok_or(
             "Couldn't find the phone. Keep its \"Pair device with pairing code\" screen open, \
              on the same WiFi network as this Mac.",

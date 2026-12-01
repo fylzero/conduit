@@ -1,5 +1,6 @@
 mod adb;
 mod background;
+mod bonjour;
 mod device;
 mod menu;
 mod offload;

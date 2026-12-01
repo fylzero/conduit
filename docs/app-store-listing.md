@@ -113,7 +113,7 @@ Optional features:
 - "Open automatically when phone is connected" registers a login item with SMAppService.
 - "Connect over WiFi" uses Android's Wireless debugging (Developer options), found over Bonjour on the local network.
 
-Entitlements: USB device access (MTP), network client/server (WiFi connection and Bonjour discovery), Downloads folder and user-selected folders (where files are saved), app-scoped bookmarks (to remember the chosen download folder).
+Entitlements: USB device access (MTP), outgoing network connections (WiFi connection to the phone, and Bonjour discovery through the system), Downloads folder and user-selected folders (where files are saved), app-scoped bookmarks (to remember the chosen download folder).
 ```
 
 ## Screenshots

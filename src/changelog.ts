@@ -7,6 +7,15 @@ export interface ChangelogRelease {
 /* Newest first. Add an entry with every version bump. */
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "1.1.1",
+    date: "December 1, 2026",
+    notes: [
+      "A new app icon.",
+      "Connect over WiFi finds phones through macOS's own Bonjour service, so Conduit no longer listens on the network itself.",
+      "If a phone doesn't show up over WiFi after a while, the waiting screen explains that Wireless debugging can get stuck and how to fix it: turn it off and back on. The pairing window says the same when the phone's Pair buttons are greyed out.",
+    ],
+  },
+  {
     version: "1.1.0",
     date: "November 29, 2026",
     notes: [

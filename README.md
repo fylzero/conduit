@@ -7,18 +7,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/fylzero/conduit/releases/latest/download/Conduit-macos-arm64.dmg"><img src="docs/download-macos.svg" alt="Download Conduit for macOS" height="48"></a>
-</p>
-
-<p align="center">
-  <a href="https://buymeacoffee.com/fylzero"><img src="docs/buy-me-a-coffee.svg" alt="Buy me a coffee" height="40"></a>
+  <!-- APP_STORE_URL: replace with the apps.apple.com link once Conduit is approved. -->
+  <a href="APP_STORE_URL"><b>Get Conduit on the Mac App Store</b></a>
 </p>
 
 ## What is Conduit?
 
-Conduit is an open source replacement for Android File Transfer on the Mac, built with Tauri, Vue, and Rust. macOS has no built-in support for MTP, the protocol Android phones use for file transfer; Conduit talks MTP to the phone directly over USB, with its own pure-Rust implementation.
-
-It's a sibling of [Lockshot](https://github.com/fylzero/lockshot), [Shipyard](https://github.com/fylzero/shipyard) and [Recon](https://github.com/fylzero/recon), and shares their look and stack.
+Conduit is a replacement for Android File Transfer on the Mac, built with Tauri, Vue, and Rust. macOS has no built-in support for MTP, the protocol Android phones use for file transfer; Conduit talks MTP to the phone directly over USB, with its own pure-Rust implementation.
 
 ## Features
 
@@ -30,22 +25,14 @@ It's a sibling of [Lockshot](https://github.com/fylzero/lockshot), [Shipyard](ht
 - **Offload**: Mark folders like DCIM/Camera, then one click moves every file in them to your Mac, in the same folders as on the phone, and clears them off the phone. It shows what will move and checks there's room first, and each file is only removed from the phone after its copy is checked.
 - **Progress you can read**: Downloads and offloads show the current file, how much is done, the speed and the time left, and can be cancelled.
 - **Right-click menu**: Download, copy names, add to Offload, reload, and delete files and folders on the phone.
-- **Updates**: Conduit checks for a new version when it starts and every few hours, and asks before installing it. Check for Updates is also in the Change Log and the Conduit menu.
+- **Updates**: The App Store keeps Conduit up to date.
 - **Settings as JSON**: Choose the download folder, show hidden files, and pick a light, dark or system theme. Edit settings as JSON, or import and export them.
 
-## Download & Installation
+## Getting Conduit
 
-### macOS (Apple Silicon)
+**[Get Conduit on the Mac App Store](APP_STORE_URL)**. It runs on Apple Silicon and Intel Macs with macOS 13 or later, and buying it is what pays for Conduit's development.
 
-**[⬇️ Download Conduit for macOS (Apple Silicon)](https://github.com/fylzero/conduit/releases/latest/download/Conduit-macos-arm64.dmg)**
-
-Open the DMG and drag Conduit to Applications. Or install it with [Homebrew](https://brew.sh):
-
-```sh
-brew install fylzero/tap/conduit
-```
-
-Versions after 1.0.0 update themselves (1.0.0 needs updating by hand once), and `brew upgrade` keeps a Homebrew install current too. Current builds are **Apple Silicon only**. Releases are signed with a Developer ID certificate and notarized by Apple.
+The source code is MIT licensed, so you're also free to build it yourself; see [Development](#development). Self-built copies don't get updates or support.
 
 On the phone, unlock it and set its USB mode to **Transferring files** (swipe down from the top and tap the USB notification). If Android File Transfer is installed, quit it, or turn off its helper in *System Settings › General › Login Items*, so it doesn't grab the phone first.
 
@@ -57,7 +44,7 @@ Connect over WiFi is off by default and needs Developer options on the phone:
 2. In *Settings › Developer options*, turn on **Wireless debugging**. The phone and the Mac need to be on the same WiFi network.
 3. In Conduit, open *Settings › General*, turn on **Connect over WiFi** and click **Pair…**. On the phone, tap **Pair device with QR code** and scan the code Conduit shows, or use **Pair device with pairing code** and type the six digits.
 
-That's needed once per phone. After that Conduit opens the phone whenever Wireless debugging is on, and switches to USB when you plug in a cable. Android turns Wireless debugging off when the phone changes networks, and often after a restart, so turn it back on when that happens; a Quick Settings tile for it helps. The first time, macOS asks to let Conduit find devices on your local network.
+That's needed once per phone. After that Conduit opens the phone whenever Wireless debugging is on, and switches to USB when you plug in a cable. Android turns Wireless debugging off when the phone changes networks, and often after a restart, so turn it back on when that happens; a Quick Settings tile for it helps. It can also get stuck: the switch shows on, but the phone doesn't appear and the Pair buttons are greyed out. Turning Wireless debugging off and back on fixes it, and Conduit suggests this when it's been waiting a while. The first time, macOS asks to let Conduit find devices on your local network.
 
 Conduit talks ADB to the phone directly, with its own key, so nothing else needs installing.
 
@@ -122,19 +109,13 @@ cargo run -p mtp-core --example probe
 cargo run -p mtp-core --example browse -- DCIM/Camera
 ```
 
-### Building a release
+### Building your own copy
 
 ```bash
 bun run tauri build
 ```
 
-The app and DMG land in `target/release/bundle/`. Local builds are ad-hoc signed.
-
-Release builds also make the signed archive the in-app updater downloads, so they need Conduit's updater key; without it, Tauri stops after bundling with an error about the missing private key:
-
-```bash
-TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/conduit.key)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" bun run tauri build
-```
+The app and DMG land in `target/release/bundle/`. Local builds are ad-hoc signed. Release builds also make the archive for the GitHub updater, which needs an updater key; set `"createUpdaterArtifacts": false` in `src-tauri/tauri.conf.json` to build without one.
 
 ### Running checks
 
@@ -148,13 +129,13 @@ cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
 
 ### Icons
 
-`app-icon.png` is the macOS squircle, made from the artwork in `scripts/icons/icon-source.webp` with `scripts/icons/make-squircle.py` (needs Pillow). Regenerate the app icons from it with `sh scripts/icons.sh`.
+`app-icon.png` is the macOS squircle, made from the artwork in `scripts/icons/icon-source.png` with `scripts/icons/make-squircle.py` (needs Pillow). Regenerate the app icons from it with `sh scripts/icons.sh`.
 
-## Publishing signed releases
+## Publishing to the Mac App Store
 
-Pushing a `v*` tag runs the Release workflow. It builds the macOS app, signs it with the Developer ID certificate, notarizes it with Apple, checks the result, and publishes `Conduit-macos-arm64.dmg` to a GitHub release, with notes from the in-app change log.
+`scripts/build-appstore.sh` builds the sandboxed App Store edition (`--features app-store`) as a signed `.pkg` for upload. `scripts/build-appstore.sh --local` makes a sandboxed test copy for this Mac. See [Mac App Store setup](docs/app-store.md).
 
-See [macOS release setup](docs/macos-releases.md) for Apple Developer enrollment, repository secrets, and the code signing and notarization process.
+The older Developer ID release workflow ([docs/macos-releases.md](docs/macos-releases.md)) no longer runs on tags; it can still be started by hand from the Actions tab.
 
 ## Contributing
 
@@ -162,7 +143,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for code style, required checks, and how 
 
 ## Support
 
-If Conduit saves you time, you can [buy me a coffee](https://buymeacoffee.com/fylzero) or [sponsor on GitHub](https://github.com/sponsors/fylzero).
+The best way to support Conduit is to [buy it on the Mac App Store](APP_STORE_URL). You can also [sponsor on GitHub](https://github.com/sponsors/fylzero).
 
 ## License
 

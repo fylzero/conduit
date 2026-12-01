@@ -93,6 +93,14 @@ function lost() {
 let pollTick = 0;
 
 /**
+ * Polls spent waiting with Connect over WiFi on. Android's Wireless debugging
+ * can show as on while it's stuck and not reachable, so after a while the
+ * waiting screen suggests turning it off and on.
+ */
+const wifiWaitPolls = ref(0);
+const wifiStuckHint = computed(() => wifiWaitPolls.value >= 8);
+
+/**
  * Runs every two seconds: shows a locked phone's storage once it's
  * unlocked, retries while another app holds the phone, and, with Connect
  * over WiFi on, looks again now and then for a paired phone that's around
@@ -100,6 +108,7 @@ let pollTick = 0;
  */
 async function poll() {
   pollTick++;
+  wifiWaitPolls.value = status.value === "waiting" && settings.value?.connectOverWifi ? wifiWaitPolls.value + 1 : 0;
   if (status.value === "ready" && device.value && !device.value.storages.length) {
     try {
       const storages = await api.refreshStorages();
@@ -580,6 +589,14 @@ function usedPct(s: StorageSummary) {
         Conduit opens it as soon as it shows up.
       </p>
       <p v-else class="message">Plug it in with a USB cable. Conduit opens it as soon as it shows up.</p>
+      <div v-if="wifiStuckHint" class="notice wifi-stuck">
+        <Icon name="wifi" />
+        <div>
+          <b>Phone not showing up over WiFi?</b> Wireless debugging can say it's on but stop answering, often
+          after the phone sleeps, restarts or changes networks. Its Pair buttons go grey when that happens. On the
+          phone, turn <b>Wireless debugging</b> off and back on, and Conduit opens it within a few seconds.
+        </div>
+      </div>
       <ul class="tips">
         <li>Unlock the phone and set USB mode to <b>Transferring files</b>.</li>
         <li>Quit Android File Transfer, Photos and Image Capture if they are open.</li>

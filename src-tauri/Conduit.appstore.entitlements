@@ -14,10 +14,10 @@
   <!-- Talk MTP to the phone over USB (nusb / IOKit). -->
   <key>com.apple.security.device.usb</key>
   <true/>
-  <!-- Connect over WiFi: ADB over TLS to the phone, pairing, and the mDNS browse. -->
+  <!-- Connect over WiFi: outgoing ADB-over-TLS and pairing connections to the
+       phone, and Bonjour browsing through mDNSResponder (bonjour.rs). Conduit
+       never listens for connections, so it has no network.server. -->
   <key>com.apple.security.network.client</key>
-  <true/>
-  <key>com.apple.security.network.server</key>
   <true/>
   <!-- The default download folder. -->
   <key>com.apple.security.files.downloads.read-write</key>
