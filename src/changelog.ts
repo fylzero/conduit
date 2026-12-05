@@ -7,6 +7,13 @@ export interface ChangelogRelease {
 /* Newest first. Add an entry with every version bump. */
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "1.2.0",
+    date: "December 4, 2026",
+    notes: [
+      "Settings has a new Toast position setting, under Appearance. Pick any of nine spots in the window, from the corners to the center, for messages like “Copied” to pop up; choosing one shows a sample there. Toasts still start at the bottom left.",
+    ],
+  },
+  {
     version: "1.1.1",
     date: "December 1, 2026",
     notes: [

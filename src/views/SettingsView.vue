@@ -6,10 +6,12 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import Icon from "../components/Icon.vue";
 import JsonEditor from "../components/JsonEditor.vue";
+import ToastPositionPicker from "../components/ToastPositionPicker.vue";
 import * as api from "../api";
 import { errorMessage } from "../api";
 import { env, pairingOpen, saveSettingsSoon, settings, showToast } from "../store";
 import { THEME_OPTIONS } from "../theme";
+import type { ToastPosition } from "../toastPosition";
 import { APP_STORE } from "../edition";
 
 const SECTIONS = [
@@ -25,6 +27,14 @@ const section = computed(() => {
   const id = route.params.section as string;
   return SECTIONS.some((s) => s.id === id) ? id : "general";
 });
+
+/* Shows a toast where the new spot is, so the choice can be seen right away. */
+function setToastPosition(position: ToastPosition) {
+  if (!settings.value) return;
+  settings.value.toastPosition = position;
+  saveSettingsSoon();
+  showToast("Toasts will show here.");
+}
 
 async function reveal(path: string) {
   try {
@@ -350,6 +360,13 @@ function onJsonKeydown(event: KeyboardEvent) {
                 {{ t.label }}
               </button>
             </div>
+          </div>
+          <div class="row">
+            <div class="row-label">
+              Toast position
+              <small>Where messages like “Copied” pop up in the window.</small>
+            </div>
+            <ToastPositionPicker :model-value="settings.toastPosition" @update:model-value="setToastPosition" />
           </div>
         </div>
       </template>

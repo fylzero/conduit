@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { ToastPosition } from "./toastPosition";
 
 export interface StorageSummary {
   id: number;
@@ -75,6 +76,8 @@ export interface OffloadFolder {
 
 export interface Settings {
   theme: "system" | "light" | "dark";
+  /** Where toasts show in the window: one of nine spots. */
+  toastPosition: ToastPosition;
   downloadDir: string;
   showHiddenFiles: boolean;
   sidebarWidth: number;

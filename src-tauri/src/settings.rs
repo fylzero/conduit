@@ -13,6 +13,18 @@ const SETTINGS_FILE: &str = "settings.json";
 /// Biggest file Import will read; real settings are well under 1 KB.
 const IMPORT_LIMIT: u64 = 1024 * 1024;
 pub const THEMES: [&str; 3] = ["system", "light", "dark"];
+/// The nine spots a toast can show in; the same ids as src/toastPosition.ts.
+pub const TOAST_POSITIONS: [&str; 9] = [
+    "top-left",
+    "top-center",
+    "top-right",
+    "middle-left",
+    "middle-center",
+    "middle-right",
+    "bottom-left",
+    "bottom-center",
+    "bottom-right",
+];
 /// Width of the file browser's sidebar in pixels, as dragged by its edge.
 pub const SIDEBAR_WIDTH: std::ops::RangeInclusive<u32> = 160..=360;
 pub const DEFAULT_SIDEBAR_WIDTH: u32 = 208;
@@ -32,6 +44,9 @@ pub struct OffloadFolder {
 pub struct Settings {
     /// "system", "light" or "dark".
     pub theme: String,
+    /// Where toasts show in the window: "top-left", "middle-center",
+    /// "bottom-right" and so on, nine in all.
+    pub toast_position: String,
     /// Where downloads go; empty for the Downloads folder.
     pub download_dir: String,
     /// Show files and folders whose names start with a dot.
@@ -52,6 +67,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: "system".into(),
+            toast_position: "bottom-left".into(),
             download_dir: String::new(),
             show_hidden_files: false,
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
@@ -139,6 +155,12 @@ pub fn from_json(raw: &str) -> Result<Settings, String> {
 fn validate(settings: &Settings) -> Result<(), String> {
     if !THEMES.contains(&settings.theme.as_str()) {
         return Err(format!("\"theme\" must be one of {}.", THEMES.join(", ")));
+    }
+    if !TOAST_POSITIONS.contains(&settings.toast_position.as_str()) {
+        return Err(format!(
+            "\"toastPosition\" must be one of {}.",
+            TOAST_POSITIONS.join(", ")
+        ));
     }
     for (i, folder) in settings.offload_folders.iter().enumerate() {
         let parts: Vec<&str> = folder.path.split('/').collect();
@@ -301,6 +323,7 @@ mod tests {
     fn missing_keys_keep_their_defaults() {
         let s = from_json(r#"{ "theme": "dark" }"#).unwrap();
         assert_eq!(s.theme, "dark");
+        assert_eq!(s.toast_position, "bottom-left");
         assert!(!s.show_hidden_files);
         assert_eq!(s.download_dir, "");
         assert_eq!(s.sidebar_width, DEFAULT_SIDEBAR_WIDTH);
@@ -344,6 +367,9 @@ mod tests {
             .unwrap_err()
             .contains("\"theme\""));
         assert!(from_json(r#"{ "showHiddenFiles": "yes" }"#).is_err());
+        assert!(from_json(r#"{ "toastPosition": "middle" }"#)
+            .unwrap_err()
+            .contains("\"toastPosition\""));
         assert!(from_json("[]").unwrap_err().contains("JSON object"));
         assert!(from_json(r#"{ "sidebarWidth": 40 }"#)
             .unwrap_err()

@@ -631,7 +631,7 @@ dependencies = [
 
 [[package]]
 name = "conduit"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "libadb",
  "libc",
@@ -2740,7 +2740,7 @@ dependencies = [
 
 [[package]]
 name = "mtp-core"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "futures-lite",
  "nusb",
